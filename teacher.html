@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Teacher Dashboard – AI Daily Practice</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#5b4ff5">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    try { var t = localStorage.getItem("ailms_theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+  </script>
+</head>
+<body class="teacher no-nav">
+  <header class="appbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">AI</span>
+      <div class="brand-text">
+        <div class="brand-title">Teacher Dashboard</div>
+        <div class="brand-sub">AI Daily Practice · Class X</div>
+      </div>
+    </div>
+    <button class="btn sm hidden" id="logoutBtn" type="button">🔒 Lock</button>
+  </header>
+  <div id="demoPill" class="demo-pill hidden">Demo mode · demo PIN is 1234</div>
+
+  <main class="t-main">
+    <section id="pinScreen" class="view">
+      <div class="login-hero">
+        <div class="login-logo" aria-hidden="true">🔒</div>
+        <h1>Teacher access</h1>
+        <p class="muted">Enter the PIN to view student records.</p>
+      </div>
+      <form id="pinForm" class="card login-card">
+        <label for="pin" class="field-label">PIN</label>
+        <input id="pin" class="big-input" type="password" inputmode="numeric" autocomplete="off" required>
+        <p id="pinErr" class="form-err"></p>
+        <button class="btn primary block lg" type="submit" id="pinBtn">Unlock</button>
+      </form>
+    </section>
+
+    <section id="dash" class="view hidden">
+      <div class="t-stats" id="stats"></div>
+
+      <div class="chip-row t-tabs" id="tabs" role="tablist">
+        <button class="chip active" data-view="students" type="button">👩‍🎓 Students</button>
+        <button class="chip" data-view="notdone" type="button">⏳ Not attempted</button>
+        <button class="chip" data-view="attempts" type="button">📅 Day-wise scores</button>
+        <button class="chip" data-view="sections" type="button">🏫 Sections</button>
+        <button class="chip" data-view="days" type="button">📊 Days</button>
+        <button class="chip" data-view="questions" type="button">❓ Questions</button>
+      </div>
+
+      <div class="t-toolbar">
+        <select id="fSection" aria-label="Section"></select>
+        <select id="fDay" aria-label="Day"></select>
+        <input id="fSearch" type="search" placeholder="Search name or admission no." aria-label="Search">
+        <div class="t-actions">
+          <button class="btn sm" id="refreshBtn" type="button">↻ Refresh</button>
+          <button class="btn sm primary" id="csvBtn" type="button">⬇ CSV</button>
+        </div>
+      </div>
+      <p class="small muted" id="viewNote"></p>
+      <div id="tableWrap"></div>
+    </section>
+  </main>
+
+  <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div id="sheetBody"></div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="data/bank.js"></script>
+  <script src="data/unit1.js"></script>
+  <script src="data/unit2.js"></script>
+  <script src="data/unit3.js"></script>
+  <script src="data/unit5.js"></script>
+  <script src="data/unit6.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/teacher.js"></script>
+</body>
+</html>

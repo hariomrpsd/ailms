@@ -1,0 +1,343 @@
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const ss = {
+    get: (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) {} },
+    del: (k) => { try { sessionStorage.removeItem(k); } catch (e) {} },
+  };
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const fmtTime = (s) => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+  const fmtDT = (ms) => (ms ? new Date(ms).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
+  const pill = (p) => `<span class="pill ${p >= 75 ? "hi" : p >= 50 ? "mid" : "lo"}">${p}%</span>`;
+  const LETTERS = ["A", "B", "C", "D"];
+
+  const DAYS = QUESTION_BANK.filter(Boolean);
+  const BY_ID = {};
+  DAYS.forEach((d) => d.questions.forEach((q) => (BY_ID[q.id] = q)));
+  function currentDay() {
+    const [y, m, d] = CONFIG.START_DATE.split("-").map(Number);
+    const n = new Date();
+    return Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(y, m - 1, d)) / 86400000) + 1;
+  }
+  const latestDay = () => Math.max(1, Math.min(currentDay(), DAYS.length));
+
+  let rows = [], roster = [], questions = [];
+  let view = "students";
+  let sort = { key: null, dir: 1 };
+  let current = { cols: [], data: [] };
+
+  if (Api.demo) $("#demoPill").classList.remove("hidden");
+
+  // ---------- sheet ----------
+  function openSheet(html) {
+    $("#sheetBody").innerHTML = html;
+    $("#sheetBackdrop").classList.remove("hidden");
+    $("#sheet").setAttribute("aria-hidden", "false");
+    requestAnimationFrame(() => $("#sheet").classList.add("open"));
+  }
+  function closeSheet() {
+    $("#sheet").classList.remove("open");
+    $("#sheet").setAttribute("aria-hidden", "true");
+    $("#sheetBackdrop").classList.add("hidden");
+  }
+  $("#sheetBackdrop").onclick = closeSheet;
+
+  // ---------- PIN ----------
+  $("#pinForm").onsubmit = async (e) => { e.preventDefault(); await unlock($("#pin").value.trim()); };
+  async function unlock(pin) {
+    $("#pinErr").textContent = "";
+    $("#pinBtn").disabled = true;
+    $("#pinBtn").textContent = "Checking…";
+    try {
+      await load(pin);
+      ss.set("ailms_pin", pin);
+      $("#pinScreen").classList.add("hidden");
+      $("#dash").classList.remove("hidden");
+      $("#logoutBtn").classList.remove("hidden");
+      initFilters();
+      render();
+    } catch (err) {
+      ss.del("ailms_pin");
+      $("#pinErr").textContent = err.message;
+    } finally {
+      $("#pinBtn").disabled = false;
+      $("#pinBtn").textContent = "Unlock";
+    }
+  }
+  async function load(pin) {
+    const res = await Api.teacher(pin);
+    rows = res.rows || [];
+    roster = res.roster || [];
+    questions = res.questions || [];
+  }
+  $("#logoutBtn").onclick = () => { ss.del("ailms_pin"); location.reload(); };
+  $("#refreshBtn").onclick = async () => {
+    const b = $("#refreshBtn");
+    b.disabled = true; b.textContent = "Loading…";
+    try { await load(ss.get("ailms_pin")); render(); } catch (e) { alert("Refresh failed: " + e.message); }
+    b.disabled = false; b.textContent = "↻ Refresh";
+  };
+
+  // ---------- filters ----------
+  function initFilters() {
+    $("#fSection").innerHTML = '<option value="">All sections</option>' + CONFIG.SECTIONS.map((s) => `<option value="${s}">Section ${s}</option>`).join("");
+    fillDays();
+    $("#fSection").onchange = $("#fDay").onchange = render;
+    $("#fSearch").oninput = render;
+    $$("#tabs .chip").forEach((t) => {
+      t.onclick = () => {
+        view = t.dataset.view;
+        sort = { key: null, dir: 1 };
+        $$("#tabs .chip").forEach((x) => x.classList.toggle("active", x === t));
+        fillDays();
+        render();
+      };
+    });
+    $("#csvBtn").onclick = downloadCsv;
+  }
+  function fillDays() {
+    const sel = $("#fDay");
+    const prev = sel.value;
+    const needsDay = view === "notdone";
+    sel.innerHTML = (needsDay ? "" : '<option value="">All days</option>') +
+      DAYS.map((d) => `<option value="${d.day}">Day ${d.day} – ${esc(d.topic)}</option>`).join("");
+    sel.value = needsDay ? (prev || String(latestDay())) : prev;
+    sel.classList.toggle("hidden", view === "days" || view === "sections");
+  }
+
+  function filtered(useDay) {
+    const s = $("#fSection").value;
+    const d = Number($("#fDay").value);
+    const q = $("#fSearch").value.trim().toUpperCase();
+    return rows.filter((r) => (!s || r.section === s) && (!useDay || !d || r.day === d) &&
+      (!q || r.admission.includes(q) || (r.name || "").toUpperCase().includes(q)));
+  }
+
+  // ---------- aggregations ----------
+  function studentTotals(list) {
+    const m = {};
+    list.forEach((r) => {
+      const a = m[r.admission] || (m[r.admission] = { admission: r.admission, name: r.name || "", section: r.section, days: 0, score: 0, total: 0, timeSec: 0, attempts: 0, updated: 0 });
+      a.days++; a.score += r.score; a.total += r.total; a.timeSec += r.timeSec; a.attempts += r.attempts || 1;
+      if (r.updated >= a.updated) { a.updated = r.updated; a.section = r.section; }
+    });
+    const arr = Object.values(m).sort((a, b) => b.score - a.score || a.timeSec - b.timeSec);
+    arr.forEach((a, i) => { a.rank = i + 1; a.pct = pct(a.score, a.total); });
+    return arr;
+  }
+  const nameCell = (r) => r.name ? esc(r.name) : '<span class="muted">Guest</span>';
+
+  function buildView() {
+    const d = Number($("#fDay").value);
+    if (view === "students") {
+      return {
+        note: "Total of each student's latest score for every day attempted. Tap a student to see all their days.",
+        click: (r) => showStudent(r.admission),
+        cols: [
+          { k: "name", t: "Name", title: 1, html: nameCell }, { k: "rank", t: "Rank", n: 1 }, { k: "admission", t: "Adm. No." },
+          { k: "section", t: "Section" }, { k: "days", t: "Days done", n: 1 }, { k: "score", t: "Score", n: 1, f: (v, r) => r.score + "/" + r.total },
+          { k: "pct", t: "%", n: 1, html: (r) => pill(r.pct) }, { k: "timeSec", t: "Time", n: 1, f: fmtTime }, { k: "updated", t: "Last active", f: fmtDT },
+        ],
+        data: studentTotals(filtered(true)),
+      };
+    }
+    if (view === "notdone") {
+      const day = d || latestDay();
+      const doneSet = new Set(rows.filter((r) => r.day === day).map((r) => r.admission));
+      const lastSec = {};
+      rows.slice().sort((a, b) => a.updated - b.updated).forEach((r) => (lastSec[r.admission] = r.section));
+      const s = $("#fSection").value, q = $("#fSearch").value.trim().toUpperCase();
+      const data = roster.filter((st) => !doneSet.has(st.admission))
+        .map((st) => ({ admission: st.admission, name: st.name, section: lastSec[st.admission] || "", days: rows.filter((r) => r.admission === st.admission).length }))
+        .filter((r) => (!s || r.section === s) && (!q || r.admission.includes(q) || r.name.toUpperCase().includes(q)))
+        .sort((a, b) => (a.section || "ZZ").localeCompare(b.section || "ZZ") || a.name.localeCompare(b.name));
+      return {
+        note: data.length + " of " + roster.length + " listed students have no score for Day " + day + ". Section = the section they last chose (– = never attempted any day" + (s ? ", so they are hidden when a section is selected" : "") + ").",
+        click: (r) => showStudent(r.admission),
+        cols: [
+          { k: "name", t: "Name", title: 1, html: nameCell }, { k: "admission", t: "Adm. No." },
+          { k: "section", t: "Last section", f: (v) => v || "–" }, { k: "days", t: "Days done (all)", n: 1 },
+        ],
+        data,
+      };
+    }
+    if (view === "attempts") {
+      const data = filtered(true).map((r) => Object.assign({}, r, { pct: pct(r.score, r.total), topic: (DAYS[r.day - 1] || {}).topic || "" }));
+      if (!sort.key) data.sort((a, b) => a.day - b.day || b.score - a.score || a.timeSec - b.timeSec);
+      return {
+        note: "Latest attempt per student per day.",
+        click: (r) => showStudent(r.admission),
+        cols: [
+          { k: "name", t: "Name", title: 1, html: nameCell }, { k: "admission", t: "Adm. No." }, { k: "section", t: "Section" },
+          { k: "day", t: "Day", n: 1 }, { k: "topic", t: "Topic", wrap: 1 }, { k: "score", t: "Score", n: 1, f: (v, r) => r.score + "/" + r.total },
+          { k: "pct", t: "%", n: 1, html: (r) => pill(r.pct) }, { k: "timeSec", t: "Time", n: 1, f: fmtTime },
+          { k: "attempts", t: "Attempts", n: 1 }, { k: "updated", t: "Last attempt", f: fmtDT },
+        ],
+        data,
+      };
+    }
+    if (view === "sections") {
+      const list = filtered(false);
+      const sSel = $("#fSection").value;
+      const data = CONFIG.SECTIONS.filter((s) => !sSel || s === sSel).map((s) => {
+        const rs = list.filter((r) => r.section === s);
+        const st = studentTotals(rs);
+        const sc = rs.reduce((a, r) => a + r.score, 0), tt = rs.reduce((a, r) => a + r.total, 0);
+        const today = rs.filter((r) => r.day === latestDay()).length;
+        return { section: s, students: st.length, today, attempts: rs.length, avg: pct(sc, tt), topper: st[0] ? (st[0].name || st[0].admission) + " (" + st[0].score + ")" : "–" };
+      });
+      return {
+        note: "Students are counted in the section they chose while attempting.",
+        cols: [
+          { k: "section", t: "Section", title: 1, f: (v) => "Section " + v }, { k: "students", t: "Students active", n: 1 },
+          { k: "today", t: "Did Day " + latestDay(), n: 1 }, { k: "attempts", t: "Day attempts", n: 1 },
+          { k: "avg", t: "Average", n: 1, html: (r) => pill(r.avg) }, { k: "topper", t: "Topper (total)" },
+        ],
+        data,
+      };
+    }
+    if (view === "days") {
+      const list = filtered(false);
+      const data = DAYS.map((dd) => {
+        const rs = list.filter((r) => r.day === dd.day).sort((a, b) => b.score - a.score || a.timeSec - b.timeSec);
+        const sc = rs.reduce((a, r) => a + r.score, 0), tt = rs.reduce((a, r) => a + r.total, 0);
+        return { day: dd.day, topic: dd.topic, attempts: rs.length, avg: pct(sc, tt), topper: rs[0] ? (rs[0].name || rs[0].admission) + " (" + rs[0].score + "/" + rs[0].total + ")" : "–" };
+      }).filter((r) => r.day <= latestDay());
+      return {
+        note: "Days unlocked so far.",
+        cols: [
+          { k: "day", t: "Day", title: 1, n: 1, f: (v, r) => "Day " + r.day }, { k: "topic", t: "Topic", wrap: 1 },
+          { k: "attempts", t: "Students", n: 1 }, { k: "avg", t: "Average", n: 1, html: (r) => (r.attempts ? pill(r.avg) : "–") }, { k: "topper", t: "Topper" },
+        ],
+        data,
+      };
+    }
+    // questions
+    const q = $("#fSearch").value.trim().toLowerCase();
+    const data = questions.filter((x) => BY_ID[x.id] && (!d || x.day === d) && (!q || BY_ID[x.id].q.toLowerCase().includes(q)))
+      .map((x) => ({ id: x.id, day: x.day, text: BY_ID[x.id].q, asked: x.asked, correctPct: pct(x.correct, x.asked), timeout: x.timeout }));
+    if (!sort.key) data.sort((a, b) => a.correctPct - b.correctPct || b.asked - a.asked);
+    return {
+      note: "Every answer ever given (all attempts, today's and revision questions). Hardest questions first. Tap one to see it.",
+      click: (r) => showQuestion(r.id),
+      cols: [
+        { k: "id", t: "Question", title: 1, f: (v, r) => "Day " + r.day + " · Q" + r.id.split("q")[1] },
+        { k: "text", t: "Text", wrap: 1, f: (v) => (v.length > 110 ? v.slice(0, 110) + "…" : v).replace(/\n/g, " ") },
+        { k: "asked", t: "Times asked", n: 1 }, { k: "correctPct", t: "Correct", n: 1, html: (r) => pill(r.correctPct) },
+        { k: "timeout", t: "Timed out", n: 1 },
+      ],
+      data,
+    };
+  }
+
+  // ---------- render ----------
+  function renderStats() {
+    const st = studentTotals(rows);
+    const sc = rows.reduce((a, r) => a + r.score, 0), tt = rows.reduce((a, r) => a + r.total, 0);
+    const ld = latestDay();
+    const todayRows = rows.filter((r) => r.day === ld);
+    const listed = new Set(roster.map((s) => s.admission));
+    const items = [
+      [st.length, "Students active"],
+      roster.length
+        ? [todayRows.filter((r) => listed.has(r.admission)).length + " / " + roster.length, "Listed students did Day " + ld]
+        : [todayRows.length, "Did Day " + ld],
+      [rows.length, "Day attempts"],
+      [pct(sc, tt) + "%", "Average score"],
+      [Math.max(0, Math.min(currentDay(), DAYS.length)) + " / " + DAYS.length, "Days unlocked"],
+    ];
+    $("#stats").innerHTML = items.map(([v, l]) => `<div class="stat-tile"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("");
+  }
+
+  function render() {
+    renderStats();
+    current = buildView();
+    if (sort.key) {
+      const k = sort.key;
+      current.data.sort((a, b) => (typeof a[k] === "number" ? a[k] - b[k] : String(a[k]).localeCompare(String(b[k]))) * sort.dir);
+    }
+    $("#viewNote").textContent = current.note || "";
+    const wrap = $("#tableWrap");
+    if (!current.data.length) { wrap.innerHTML = '<div class="card empty"><div class="e-icon">🗂️</div>Nothing here yet for these filters.</div>'; return; }
+    const sortSel = `<select class="t-sort" id="sortSel" aria-label="Sort by"><option value="">Sort: default</option>${current.cols.map((c) =>
+      `<option value="${c.k}:1"${sort.key === c.k && sort.dir === 1 ? " selected" : ""}>Sort: ${esc(c.t)} ↑</option><option value="${c.k}:-1"${sort.key === c.k && sort.dir === -1 ? " selected" : ""}>Sort: ${esc(c.t)} ↓</option>`).join("")}</select>`;
+    const head = current.cols.map((c) => `<th class="${c.n ? "num" : ""}" data-k="${c.k}">${esc(c.t)}${sort.key === c.k ? (sort.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
+    const cell = (c, r) => (c.html ? c.html(r) : esc(c.f ? c.f(r[c.k], r) : r[c.k]));
+    const body = current.data.map((r, i) => `<tr data-i="${i}" class="${current.click ? "click" : ""}">` +
+      current.cols.map((c) => `<td class="${[c.n ? "num" : "", c.title ? "title" : "", c.wrap ? "wrap" : ""].join(" ")}" data-label="${esc(c.t)}">${cell(c, r)}</td>`).join("") + "</tr>").join("");
+    wrap.innerHTML = sortSel + `<table class="t-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    wrap.querySelectorAll("th").forEach((th) => (th.onclick = () => {
+      const k = th.dataset.k;
+      sort = { key: k, dir: sort.key === k ? -sort.dir : 1 };
+      render();
+    }));
+    $("#sortSel").onchange = (e) => {
+      const [k, d] = e.target.value.split(":");
+      sort = k ? { key: k, dir: Number(d) } : { key: null, dir: 1 };
+      render();
+    };
+    if (current.click) wrap.querySelectorAll("tbody tr").forEach((tr) => (tr.onclick = () => current.click(current.data[Number(tr.dataset.i)])));
+  }
+
+  function showStudent(adm) {
+    const rs = rows.filter((r) => r.admission === adm).sort((a, b) => a.day - b.day);
+    const st = roster.find((s) => s.admission === adm);
+    const name = (st && st.name) || (rs[0] && rs[0].name) || "Guest";
+    const tot = studentTotals(rs)[0];
+    const all = studentTotals(rows);
+    const rank = tot ? all.findIndex((a) => a.admission === adm) + 1 : null;
+    const done = new Set(rs.map((r) => r.day));
+    const missed = [];
+    for (let n = 1; n <= latestDay(); n++) if (!done.has(n)) missed.push(n);
+    openSheet(`
+      <h2>${esc(name)}</h2>
+      <div class="small muted">Adm. ${esc(adm)}${tot ? " · Section " + esc(tot.section) : ""}</div>
+      <div class="p-cards" style="margin:14px 0">
+        <div class="stat-tile"><div class="v">${tot ? tot.score + "/" + tot.total : "–"}</div><div class="l">Total score</div></div>
+        <div class="stat-tile"><div class="v">${tot ? tot.pct + "%" : "–"}</div><div class="l">Average</div></div>
+        <div class="stat-tile"><div class="v">${rank ? "#" + rank : "–"}</div><div class="l">Overall rank</div></div>
+      </div>
+      ${rs.map((r) => `<div class="kv"><span>Day ${r.day} · <span class="muted">${esc((DAYS[r.day - 1] || {}).topic || "")}</span></span><strong>${r.score}/${r.total} ${pill(pct(r.score, r.total))}</strong></div>`).join("") || '<p class="muted">No attempts yet.</p>'}
+      ${missed.length ? `<p class="small" style="margin-top:12px"><strong>Not attempted:</strong> Day ${missed.join(", ")}</p>` : ""}
+      <button class="btn block" type="button" style="margin-top:14px" id="closeSheetBtn">Close</button>`);
+    $("#closeSheetBtn").onclick = closeSheet;
+  }
+
+  function showQuestion(id) {
+    const q = BY_ID[id];
+    const s = questions.find((x) => x.id === id) || { asked: 0, correct: 0, timeout: 0 };
+    openSheet(`
+      <div class="small muted">Day ${q.day} · ${esc(DAYS[q.day - 1].topic)}</div>
+      <h2 style="white-space:pre-line;font-size:1.05rem;margin:8px 0 10px">${esc(q.q)}</h2>
+      ${q.o.map((o, i) => `<div class="q-opt${i === q.a ? " ok" : ""}">${LETTERS[i]}) ${esc(o)}${i === q.a ? " ✓" : ""}</div>`).join("")}
+      <p class="small muted" style="white-space:pre-line">${esc(q.e)}</p>
+      <div class="kv"><span class="muted">Times asked</span><strong>${s.asked}</strong></div>
+      <div class="kv"><span class="muted">Answered correctly</span><strong>${s.correct} (${pct(s.correct, s.asked)}%)</strong></div>
+      <div class="kv"><span class="muted">Timed out</span><strong>${s.timeout}</strong></div>
+      <button class="btn block" type="button" style="margin-top:14px" id="closeSheetBtn">Close</button>`);
+    $("#closeSheetBtn").onclick = closeSheet;
+  }
+
+  function downloadCsv() {
+    const cellv = (v) => { v = String(v == null ? "" : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const plain = (c, r) => {
+      if (c.k === "pct" || c.k === "avg" || c.k === "correctPct") return r[c.k];
+      if (c.k === "name") return r.name || "Guest";
+      return c.f ? c.f(r[c.k], r) : r[c.k];
+    };
+    const lines = [current.cols.map((c) => cellv(c.t)).join(",")];
+    current.data.forEach((r) => lines.push(current.cols.map((c) => cellv(plain(c, r))).join(",")));
+    const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "ai-practice-" + view + "-" + new Date().toISOString().slice(0, 10) + ".csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const saved = ss.get("ailms_pin");
+  if (saved) unlock(saved);
+})();

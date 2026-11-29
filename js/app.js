@@ -1,0 +1,833 @@
+(function () {
+  "use strict";
+
+  // ================= helpers =================
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  function h(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      const v = attrs[k];
+      if (v === false || v == null) continue;
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k === "html") n.innerHTML = v;
+      else if (k === "style") n.style.cssText = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? "" : v);
+    }
+    kids.flat(Infinity).forEach((c) => { if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c)); });
+    return n;
+  }
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  };
+  function shuffle(a) {
+    a = a.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  const fmtTime = (s) => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const pctOf = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  const LETTERS = ["A", "B", "C", "D", "E"];
+  const initials = (name, adm) => {
+    if (name) { const w = name.trim().split(/\s+/); return (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); }
+    return adm ? "#" + String(adm).slice(-2) : "?";
+  };
+  const firstName = (name) => (name ? name.trim().split(/\s+/)[0] : "");
+  const displayName = (r) => r.name || "Adm. " + r.admission;
+
+  // append that skips null/false children
+  const add = (el, ...kids) => el.append(...kids.flat().filter((k) => k != null && k !== false));
+
+  function toast(msg) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove("show"), 2400);
+  }
+  function vibrate(ms) {
+    if (settings.vibrate && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {}
+  }
+
+  // ================= days / dates =================
+  const DAYS = QUESTION_BANK.filter(Boolean);
+  const TOTAL_DAYS = DAYS.length;
+  const BY_ID = {};
+  DAYS.forEach((d) => d.questions.forEach((q) => (BY_ID[q.id] = q)));
+  const UNITS = [];
+  DAYS.forEach((d) => { let u = UNITS.find((x) => x.name === d.unit); if (!u) UNITS.push((u = { name: d.unit, days: [] })); u.days.push(d.day); });
+  function parseDate(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+  function dateOfDay(n) { const d = parseDate(CONFIG.START_DATE); d.setDate(d.getDate() + n - 1); return d; }
+  function currentDay() {
+    const n = new Date();
+    return Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - parseDate(CONFIG.START_DATE)) / 86400000) + 1;
+  }
+  const isUnlocked = (n) => n <= currentDay();
+  const latestUnlocked = () => Math.min(currentDay(), TOTAL_DAYS);
+  const fmtDate = (d) => d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+  const unitShort = (u) => u.replace(/^Unit (\d+): /, "U$1 · ");
+  const unitNum = (u) => (u.match(/^Unit (\d+)/) || [])[1] || "";
+
+  // ================= state =================
+  let user = store.get("ailms_user", null); // {admission, section, name}
+  let settings = Object.assign({ vibrate: true }, store.get("ailms_settings", {}));
+  let history = {};       // day -> {score,total,timeSec}
+  let summaries = {};     // day -> summary from server
+  let lbMode = "daily";
+  let lbDay = null;
+  let lbSection = null;
+  let quiz = null;
+  let currentView = null;
+  let deferredInstall = null;
+
+  const cacheKey = () => "ailms_cache_" + (user ? user.admission : "");
+  function loadCache() {
+    const c = store.get(cacheKey(), null);
+    if (c) { history = c.history || {}; summaries = c.summaries || {}; }
+    else { history = {}; summaries = {}; }
+  }
+  function saveCache() { store.set(cacheKey(), { history, summaries }); }
+
+  // ================= views / routing =================
+  const TAB_VIEWS = ["home", "board", "progress"];
+  function show(view) {
+    currentView = view;
+    $$(".view").forEach((v) => v.classList.add("hidden"));
+    $("#v-" + view).classList.remove("hidden");
+    const tabbed = TAB_VIEWS.includes(view);
+    $("#bottomnav").classList.toggle("hidden", !tabbed);
+    document.body.classList.toggle("no-nav", !tabbed);
+    document.body.classList.toggle("quiz-mode", view === "quiz");
+    document.body.classList.toggle("has-myrank", view === "board" && !$("#myRank").classList.contains("hidden"));
+    $("#avatarBtn").classList.toggle("hidden", !user || view === "login");
+    $$(".nav-item").forEach((a) => a.classList.toggle("active", a.dataset.nav === view));
+    window.scrollTo(0, 0);
+  }
+
+  function route() {
+    if (!user) { showLogin(); return; }
+    const hash = (location.hash || "#home").slice(1);
+    const view = TAB_VIEWS.includes(hash) ? hash : "home";
+    if (view === "home") renderHome();
+    if (view === "board") renderBoard();
+    if (view === "progress") renderProgress();
+    show(view);
+    refreshSummary(view === "board" && lbMode === "daily" ? lbDay || latestUnlocked() : latestUnlocked());
+  }
+
+  window.addEventListener("popstate", () => {
+    if (quiz && !quiz.finished) {
+      // Back button pressed during a quiz.
+      if (confirm("Quit this quiz? Your progress in this attempt will be lost.")) { abandonQuiz(); route(); }
+      else history_push("#quiz");
+      return;
+    }
+    closeSheet(true);
+    route();
+  });
+  function history_push(hash) { try { window.history.pushState({ v: hash }, "", hash); } catch (e) {} }
+
+  // ================= bottom sheet =================
+  let sheetOpen = false;
+  function openSheet(content) {
+    const body = $("#sheetBody");
+    body.innerHTML = "";
+    body.append(content);
+    $("#sheetBackdrop").classList.remove("hidden");
+    const s = $("#sheet");
+    s.setAttribute("aria-hidden", "false");
+    sheetOpen = true;
+    requestAnimationFrame(() => { if (sheetOpen) s.classList.add("open"); });
+  }
+  function closeSheet(instant) {
+    if (!sheetOpen) return;
+    sheetOpen = false;
+    const s = $("#sheet");
+    s.classList.remove("open");
+    s.setAttribute("aria-hidden", "true");
+    $("#sheetBackdrop").classList.add("hidden");
+    if (instant) $("#sheetBody").innerHTML = "";
+  }
+  $("#sheetBackdrop").onclick = () => closeSheet();
+
+  // ================= login =================
+  function showLogin(keepAdm) {
+    show("login");
+    $("#stepAdm").classList.remove("hidden");
+    $("#stepWelcome").classList.add("hidden");
+    $(".login-hero").classList.remove("hidden");
+    $("#admErr").textContent = "";
+    $("#admission").value = keepAdm || "";
+    setTimeout(() => $("#admission").focus(), 50);
+  }
+
+  $("#stepAdm").onsubmit = async (e) => {
+    e.preventDefault();
+    const adm = $("#admission").value.trim().toUpperCase().replace(/\s+/g, "");
+    if (!/^[A-Z0-9\-\/]{1,20}$/.test(adm)) { $("#admErr").textContent = "Please enter a valid admission number."; return; }
+    const btn = $("#admBtn");
+    btn.disabled = true;
+    btn.textContent = "Checking…";
+    let info = { found: false, name: "" };
+    let offline = false;
+    try { info = await Api.lookup(adm); } catch (err) { offline = true; }
+    btn.disabled = false;
+    btn.textContent = "Continue";
+    showWelcome(adm, info, offline);
+  };
+
+  function showWelcome(adm, info, offline) {
+    $("#stepAdm").classList.add("hidden");
+    $("#stepWelcome").classList.remove("hidden");
+    $(".login-hero").classList.add("hidden");
+    const prev = user && user.admission === adm ? user : store.get("ailms_last_" + adm, null);
+    const name = info.name || (prev && prev.name) || "";
+    $("#welcomeAvatar").textContent = initials(name, adm);
+    $("#welcomeTitle").textContent = name ? "Welcome, " + name + " 👋" : "Welcome! 👋";
+    $("#welcomeSub").textContent = name
+      ? "Admission no. " + adm
+      : offline
+        ? "Admission no. " + adm + " · couldn't check your name right now (no internet). You can continue."
+        : "Admission no. " + adm + " isn't on the Class 10 list. You can still practise as a guest.";
+    let chosen = prev ? prev.section : "";
+    const grid = $("#secGrid");
+    grid.innerHTML = "";
+    CONFIG.SECTIONS.forEach((s) => {
+      grid.append(h("button", {
+        class: "sec-btn", type: "button", role: "radio", "aria-checked": String(s === chosen), text: s,
+        onclick: (e) => {
+          chosen = s;
+          $$(".sec-btn").forEach((b) => b.setAttribute("aria-checked", String(b === e.currentTarget)));
+          $("#startBtn").disabled = false;
+        },
+      }));
+    });
+    $("#startBtn").disabled = !chosen;
+    $("#startBtn").onclick = () => {
+      if (!chosen) return;
+      user = { admission: adm, section: chosen, name };
+      store.set("ailms_user", user);
+      store.set("ailms_last_" + adm, user);
+      loadCache();
+      updateBrand();
+      if (location.hash !== "#home") history_push("#home");
+      route();
+      checkUnfinishedQuiz();
+    };
+    $("#notYouBtn").onclick = () => showLogin("");
+  }
+
+  function updateBrand() {
+    const av = $("#avatarBtn");
+    if (!user) { av.classList.add("hidden"); return; }
+    av.textContent = initials(user.name, user.admission);
+    const cd = currentDay();
+    $("#brandSub").textContent = (CONFIG.SCHOOL_NAME ? CONFIG.SCHOOL_NAME + " · " : "") +
+      "10 " + user.section + (cd >= 1 ? " · Day " + Math.min(cd, TOTAL_DAYS) + "/" + TOTAL_DAYS : "");
+  }
+
+  // ================= profile / settings sheet =================
+  $("#avatarBtn").onclick = () => {
+    const theme = store.get("ailms_theme_pref", "auto");
+    const themeSeg = h("div", { class: "segmented sm" },
+      ["auto", "light", "dark"].map((t) => h("button", {
+        class: "seg" + (t === theme ? " active" : ""), type: "button", text: t[0].toUpperCase() + t.slice(1),
+        onclick: (e) => { setTheme(t); e.currentTarget.parentNode.querySelectorAll(".seg").forEach((b) => b.classList.toggle("active", b === e.currentTarget)); },
+      })));
+    const vib = h("label", { class: "switch" },
+      h("input", { type: "checkbox", checked: settings.vibrate, onchange: (e) => { settings.vibrate = e.target.checked; store.set("ailms_settings", settings); if (settings.vibrate) vibrate(60); } }),
+      h("span"));
+    openSheet(h("div", null,
+      h("div", { class: "center" },
+        h("div", { class: "welcome-avatar", text: initials(user.name, user.admission) }),
+        h("h2", { text: user.name || "Guest student" }),
+        h("div", { class: "muted small", text: "Admission no. " + user.admission + " · Class 10 " + user.section })),
+      h("div", { class: "setting-row" }, h("div", null, h("strong", { text: "Theme" })), themeSeg),
+      h("div", { class: "setting-row" }, h("div", null, h("strong", { text: "Vibration" }), h("div", { class: "small muted", text: "On wrong answers & last 5 seconds" })), vib),
+      deferredInstall ? h("button", { class: "btn block", type: "button", style: "margin-top:14px", text: "📲 Install app", onclick: () => { closeSheet(); promptInstall(); } }) : null,
+      h("button", { class: "btn block", type: "button", style: "margin-top:14px", text: "Change section", onclick: () => { closeSheet(true); showLogin(user.admission); $("#stepAdm").requestSubmit(); } }),
+      h("button", { class: "btn block", type: "button", style: "margin-top:10px", text: "Switch student", onclick: () => {
+        closeSheet(true); user = null; store.del("ailms_user"); updateBrand(); showLogin("");
+      } }),
+      h("a", { class: "btn link block", href: "teacher.html", text: "Teacher login", style: "margin-top:6px" })
+    ));
+  };
+
+  function setTheme(t) {
+    store.set("ailms_theme_pref", t);
+    try { if (t === "auto") localStorage.removeItem("ailms_theme"); else localStorage.setItem("ailms_theme", t); } catch (e) {}
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+  }
+
+  // ================= home =================
+  function streak() {
+    let t = latestUnlocked();
+    if (!history[t]) t--;
+    let s = 0;
+    while (t >= 1 && history[t]) { s++; t--; }
+    return s;
+  }
+
+  function renderHome() {
+    updateBrand();
+    const fn = firstName(user.name);
+    $("#greetTitle").textContent = (fn ? "Hi, " + fn : "Hi there") + " 👋";
+    $("#greetSub").textContent = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+
+    // stats
+    const done = Object.keys(history).length;
+    const score = Object.values(history).reduce((a, r) => a + r.score, 0);
+    const lu = Math.max(0, latestUnlocked());
+    const cum = summaries[latestUnlocked()] && summaries[latestUnlocked()].cumulative.me;
+    const st = streak();
+    $("#statsStrip").innerHTML = "";
+    [[done + "/" + lu, "Days done"], [score, "Total score"], [(st ? "🔥" : "") + st, "Streak"], [cum ? "#" + cum.rank : "–", "Overall rank"]]
+      .forEach(([v, l]) => $("#statsStrip").append(h("div", { class: "stat-tile" }, h("div", { class: "v", text: String(v) }), h("div", { class: "l", text: l }))));
+
+    // today card
+    const card = $("#todayCard");
+    card.innerHTML = "";
+    const cd = currentDay();
+    if (cd < 1) {
+      add(card, 
+        h("div", { class: "eyebrow", text: "Starting soon" }),
+        h("h2", { text: "Day 1 opens on " + fmtDate(dateOfDay(1)) }),
+        h("div", { class: "meta", text: "First topic: " + DAYS[0].topic }));
+    } else {
+      const n = latestUnlocked();
+      const d = DAYS[n - 1];
+      const r = history[n];
+      const total = Math.min(CONFIG.NEW_PER_DAY, d.questions.length) + (n > 1 ? CONFIG.REVISION_PER_DAY : 0);
+      add(card, 
+        h("div", { class: "eyebrow", text: cd > TOTAL_DAYS ? "All " + TOTAL_DAYS + " days open" : "Today · Day " + n + " of " + TOTAL_DAYS }),
+        h("h2", { text: d.topic }),
+        h("div", { class: "meta", text: unitShort(d.unit) + " · " + total + " questions · " + CONFIG.SECONDS_PER_QUESTION + "s each" }),
+        r ? h("div", { class: "done-badge", text: "✓ Your score: " + r.score + "/" + r.total }) : null,
+        h("button", { class: "hero-btn", type: "button", text: r ? "Try again" : "Start Day " + n + " →", onclick: () => startQuiz(n) }));
+    }
+
+    // missed days
+    const missed = [];
+    for (let n = 1; n < latestUnlocked(); n++) if (!history[n]) missed.push(n);
+    $("#missedWrap").classList.toggle("hidden", !missed.length);
+    $("#missedCount").textContent = missed.length;
+    const mr = $("#missedRow");
+    mr.innerHTML = "";
+    missed.forEach((n) => mr.append(h("button", { class: "chip missed", type: "button", onclick: () => openDaySheet(n) }, h("b", { text: "Day " + n }), " · " + DAYS[n - 1].topic)));
+
+    // units & tiles
+    const list = $("#unitList");
+    list.innerHTML = "";
+    UNITS.forEach((u) => {
+      const doneU = u.days.filter((n) => history[n]).length;
+      const hasToday = u.days.includes(Math.max(1, latestUnlocked()));
+      const det = h("details", { class: "unit", open: hasToday || null },
+        h("summary", null,
+          h("span", { class: "u-num", text: "U" + unitNum(u.name) }),
+          h("span", { class: "u-info" },
+            h("div", { class: "u-name", text: u.name.replace(/^Unit \d+: /, "") }),
+            h("div", { class: "u-meta", text: "Days " + u.days[0] + "–" + u.days[u.days.length - 1] + " · " + doneU + "/" + u.days.length + " done" }),
+            h("div", { class: "u-bar" }, h("i", { style: "width:" + pctOf(doneU, u.days.length) + "%" }))),
+          h("span", { class: "chev", text: "▾" })),
+        h("div", { class: "tiles" }, u.days.map((n) => {
+          const open = isUnlocked(n), r = history[n];
+          const cls = "tile" + (open ? " open" : " locked") + (r ? " done" : "") + (n === currentDay() ? " today" : "");
+          return h("button", { class: cls, type: "button", "aria-label": "Day " + n + (open ? "" : " (locked)"), onclick: () => openDaySheet(n) },
+            open ? String(n) : "🔒",
+            h("small", { text: r ? r.score + "/" + r.total : open ? (n === currentDay() ? "Today" : "Open") : "Day " + n }));
+        })));
+      list.append(det);
+    });
+  }
+
+  function openDaySheet(n) {
+    const d = DAYS[n - 1];
+    const open = isUnlocked(n);
+    if (!open) { toast("🔒 Day " + n + " unlocks on " + fmtDate(dateOfDay(n))); return; }
+    const r = history[n];
+    openSheet(h("div", null,
+      h("div", { class: "small muted", text: "Day " + n + " · " + fmtDate(dateOfDay(n)) }),
+      h("h2", { text: d.topic }),
+      h("div", { class: "small muted", text: d.unit, style: "margin-bottom:12px" }),
+      h("div", { class: "kv" }, h("span", { class: "muted", text: "Questions" }), h("strong", { text: (n > 1 ? "10 new + 10 revision" : "10 new") })),
+      h("div", { class: "kv" }, h("span", { class: "muted", text: "Time" }), h("strong", { text: CONFIG.SECONDS_PER_QUESTION + " sec per question" })),
+      h("div", { class: "kv" }, h("span", { class: "muted", text: "Your latest score" }), h("strong", { text: r ? r.score + "/" + r.total + " · " + fmtTime(r.timeSec) : "Not attempted" })),
+      h("button", { class: "btn primary block lg", type: "button", style: "margin-top:16px", text: r ? "Try again" : "Start Day " + n, onclick: () => { closeSheet(true); startQuiz(n); } }),
+      r ? h("p", { class: "small muted center", text: "Your latest attempt replaces the earlier score." }) : null));
+  }
+
+  // ================= summary loading =================
+  let loadingDay = null;
+  async function refreshSummary(day) {
+    if (!user || currentDay() < 1) return;
+    day = Math.max(1, Math.min(day, latestUnlocked()));
+    loadingDay = day;
+    try {
+      const s = await Api.summary(user.admission, day);
+      summaries[day] = s;
+      history = {};
+      (s.history || []).forEach((r) => (history[r.day] = r));
+      if (s.name && s.name !== user.name) { user.name = s.name; store.set("ailms_user", user); }
+      saveCache();
+      loadingDay = null;
+      if (currentView === "home") renderHome();
+      if (currentView === "board") renderBoard();
+      if (currentView === "progress") renderProgress();
+      updateBrand();
+    } catch (e) {
+      loadingDay = null;
+      if (currentView === "board" && !summaries[day]) {
+        $("#lbBody").innerHTML = "";
+        $("#lbBody").append(h("div", { class: "empty" }, h("div", { class: "e-icon", text: "📡" }), "Couldn't load the leaderboard. Check your internet and try again."));
+      }
+    }
+  }
+
+  // ================= leaderboard =================
+  function renderBoard() {
+    if (lbDay == null) lbDay = latestUnlocked();
+    if (lbSection == null) lbSection = user.section;
+    $$("#v-board .seg").forEach((b) => b.classList.toggle("active", b.dataset.lb === lbMode));
+    $("#lbDayWrap").classList.toggle("hidden", lbMode !== "daily");
+
+    const sel = $("#lbDay");
+    if (sel.options.length !== Math.max(0, latestUnlocked())) {
+      sel.innerHTML = "";
+      for (let n = latestUnlocked(); n >= 1; n--) sel.append(h("option", { value: n, text: "Day " + n + " · " + DAYS[n - 1].topic }));
+    }
+    sel.value = lbDay;
+
+    const row = $("#lbSecRow");
+    row.innerHTML = "";
+    ["ALL"].concat(CONFIG.SECTIONS).forEach((s) => row.append(h("button", {
+      class: "chip" + (s === lbSection ? " active" : ""), type: "button", text: s === "ALL" ? "All sections" : s,
+      onclick: () => { lbSection = s; renderBoard(); },
+    })));
+
+    const body = $("#lbBody");
+    body.innerHTML = "";
+    const myBar = $("#myRank");
+    myBar.classList.add("hidden");
+    if (currentDay() < 1) { body.append(h("div", { class: "empty" }, h("div", { class: "e-icon", text: "⏳" }), "The leaderboard opens on Day 1.")); return; }
+    const need = lbMode === "daily" ? lbDay : latestUnlocked();
+    const s = summaries[need];
+    if (!s) {
+      if (loadingDay !== need) refreshSummary(need);
+      body.append(h("div", { class: "skel", style: "height:190px;margin:18px 0" }));
+      for (let i = 0; i < 4; i++) body.append(h("div", { class: "skel", style: "height:58px;margin-bottom:8px" }));
+      return;
+    }
+    const b = s[lbMode];
+    const rows = lbSection === "ALL" ? b.overall : b.bySection[lbSection] || [];
+    if (!rows.length) {
+      body.append(h("div", { class: "empty" }, h("div", { class: "e-icon", text: "🚀" }), "No attempts yet" + (lbSection !== "ALL" ? " in " + lbSection : "") + ". Be the first!"));
+    } else {
+      const me = (r) => r.admission === user.admission;
+      const sub = (r) => (lbMode === "cumulative" ? r.days + " day" + (r.days > 1 ? "s" : "") + " · " : "") + fmtTime(r.timeSec);
+      const top = rows.slice(0, 3);
+      const order = [1, 0, 2].filter((i) => top[i]);
+      body.append(h("div", { class: "podium" }, order.map((i) => {
+        const r = top[i];
+        return h("div", { class: "pod " + ["first", "second", "third"][i] + (me(r) ? " me" : "") },
+          h("div", { class: "p-av" }, initials(r.name, r.admission), h("span", { class: "p-medal", text: ["🥇", "🥈", "🥉"][i] })),
+          h("div", { class: "p-name", text: me(r) ? "You" : displayName(r) }),
+          h("div", { class: "p-sub", text: r.section + " · " + sub(r) }),
+          h("div", { class: "p-block", text: r.score + "/" + r.total }));
+      })));
+      body.append(h("div", { class: "rank-list" }, rows.slice(3).map((r, i) => h("div", { class: "rank-row" + (me(r) ? " me" : "") },
+        h("span", { class: "r-n", text: String(i + 4) }),
+        h("span", { class: "r-av", text: initials(r.name, r.admission) }),
+        h("span", { class: "r-info" }, h("div", { class: "r-name", text: me(r) ? "You · " + displayName(r) : displayName(r) }), h("div", { class: "r-sub", text: r.section + " · Adm. " + r.admission })),
+        h("span", { class: "r-score" }, r.score + "/" + r.total, h("small", { text: sub(r) }))))));
+    }
+    if (b.me) {
+      myBar.innerHTML = "";
+      myBar.append(
+        h("span", null, "You ", h("b", { text: "#" + (lbSection === "ALL" ? b.me.rank : b.me.sectionRank) })),
+        h("span", { class: "mr-main", text: lbSection === "ALL" ? "of " + b.me.of + " · #" + b.me.sectionRank + " in " + b.me.section : "in " + b.me.section + " · #" + b.me.rank + " overall" }),
+        h("strong", { text: b.me.score + "/" + b.me.total }));
+      if (lbSection === "ALL" || lbSection === b.me.section) myBar.classList.remove("hidden");
+    }
+    document.body.classList.toggle("has-myrank", !myBar.classList.contains("hidden"));
+  }
+  $$("#v-board .seg").forEach((b) => (b.onclick = () => { lbMode = b.dataset.lb; renderBoard(); }));
+  $("#lbDay").onchange = (e) => { lbDay = Number(e.target.value); renderBoard(); refreshSummary(lbDay); };
+
+  // ================= progress =================
+  function renderProgress() {
+    const body = $("#progressBody");
+    body.innerHTML = "";
+    const lu = Math.max(0, latestUnlocked());
+    const hs = Object.values(history);
+    const done = hs.length;
+    const sc = hs.reduce((a, r) => a + r.score, 0), tt = hs.reduce((a, r) => a + r.total, 0);
+    let best = null;
+    hs.forEach((r) => { if (!best || r.score / r.total > best.score / best.total) best = r; });
+    body.append(h("div", { class: "p-cards" },
+      h("div", { class: "stat-tile" }, h("div", { class: "v", text: done ? pctOf(sc, tt) + "%" : "–" }), h("div", { class: "l", text: "Average" })),
+      h("div", { class: "stat-tile" }, h("div", { class: "v", text: best ? "Day " + best.day : "–" }), h("div", { class: "l", text: "Best day" })),
+      h("div", { class: "stat-tile" }, h("div", { class: "v", text: done + "/" + lu }), h("div", { class: "l", text: "Days done" }))));
+
+    if (!done) {
+      body.append(h("div", { class: "card empty", style: "margin-top:14px" }, h("div", { class: "e-icon", text: "🌱" }), "Complete your first day to see your progress here."));
+      return;
+    }
+
+    // day-by-day bars
+    const bars = h("div", { class: "bars" });
+    for (let n = 1; n <= lu; n++) {
+      const r = history[n];
+      const p = r ? pctOf(r.score, r.total) : 0;
+      bars.append(h("div", { class: "bar", title: "Day " + n },
+        r ? h("span", { class: "bv", text: p + "%" }) : null,
+        h("i", { class: r ? (p >= 75 ? "hi" : p >= 50 ? "mid" : "lo") : "none", style: r ? "height:" + Math.max(3, p) + "%" : "" }),
+        h("span", { class: "bl", text: String(n) })));
+    }
+    body.append(h("div", { class: "card chart-card" },
+      h("h3", { text: "Score by day" }),
+      h("div", { class: "small muted", text: "Grey = not attempted yet" }),
+      bars));
+
+    // unit accuracy from the latest score of each day in that unit
+    const unitStats = UNITS.map((u) => {
+      let a = 0, c = 0;
+      u.days.forEach((n) => { if (history[n]) { a += history[n].total; c += history[n].score; } });
+      return { u, a, c, p: a ? pctOf(c, a) : null };
+    }).filter((x) => x.a);
+    const weak = unitStats.filter((x) => x.p < 60);
+    body.append(h("div", { class: "card chart-card" },
+      h("h3", { text: "Accuracy by unit" }),
+      h("div", { class: "hbars" }, unitStats.map((x) => h("div", { class: "hbar" },
+        h("div", { class: "hb-top" }, h("span", { text: x.u.name.replace(/^Unit \d+: /, "U" + unitNum(x.u.name) + " · ") }), h("span", { text: x.p + "%" })),
+        h("div", { class: "hb-track" }, h("i", { style: "width:" + x.p + "%;background:var(--" + (x.p >= 75 ? "ok" : x.p >= 50 ? "warn" : "bad") + ")" }))))),
+      weak.length ? h("div", { class: "tip", text: "💡 Revise: " + weak.map((x) => x.u.name.replace(/^Unit \d+: /, "")).join(", ") + ". Re-attempt those days to improve." } ) : null));
+  }
+
+  // ================= quiz =================
+  const FIXED_ORDER = /^(both|all of|none of|neither|only statement|a is |\()|statement/i;
+  function makeItem(q, rev) {
+    const order = q.o.some((o) => FIXED_ORDER.test(o)) ? q.o.map((_, i) => i) : shuffle(q.o.map((_, i) => i));
+    return { id: q.id, order, rev };
+  }
+  function viewQ(item) {
+    const q = BY_ID[item.id];
+    return { id: q.id, day: q.day, q: q.q, e: q.e, o: item.order.map((i) => q.o[i]), a: item.order.indexOf(q.a) };
+  }
+  function buildItems(day) {
+    const d = DAYS[day - 1];
+    const fresh = shuffle(d.questions).slice(0, CONFIG.NEW_PER_DAY).map((q) => makeItem(q, false));
+    let pool = [];
+    for (let i = 0; i < day - 1; i++) pool = pool.concat(DAYS[i].questions);
+    const rev = shuffle(pool).slice(0, CONFIG.REVISION_PER_DAY).map((q) => makeItem(q, true));
+    return fresh.concat(rev);
+  }
+
+  const QKEY = "ailms_quiz";
+  const saveQuiz = () => { if (quiz && !quiz.finished) store.set(QKEY, Object.assign({}, quiz, { timer: null })); };
+
+  function startQuiz(day) {
+    if (!isUnlocked(day)) return;
+    store.del(QKEY);
+    quiz = { admission: user.admission, day, items: buildItems(day), idx: 0, score: 0, time: 0, answers: [], answered: -1, qStart: Date.now(), timer: null };
+    enterQuiz();
+  }
+
+  function enterQuiz() {
+    $("#quizDayLabel").textContent = "Day " + quiz.day + " · " + DAYS[quiz.day - 1].topic;
+    $("#dots").innerHTML = "";
+    quiz.items.forEach(() => $("#dots").append(h("i")));
+    show("quiz");
+    if (location.hash !== "#quiz") history_push("#quiz");
+    showQuestion(true);
+  }
+
+  function checkUnfinishedQuiz() {
+    const q = store.get(QKEY, null);
+    if (!q || !user || q.admission !== user.admission || !isUnlocked(q.day)) return;
+    if (!Array.isArray(q.items) || q.items.some((it) => !BY_ID[it.id])) { store.del(QKEY); return; }
+    openSheet(h("div", null,
+      h("h2", { text: "Continue your quiz?" }),
+      h("p", { class: "muted", text: "You left Day " + q.day + " at question " + (q.idx + 1) + " of " + q.items.length + " (" + q.score + " correct so far). Time keeps counting while you're away." }),
+      h("button", { class: "btn primary block lg", type: "button", text: "Resume Day " + q.day, onclick: () => { closeSheet(true); quiz = q; enterQuiz(); } }),
+      h("button", { class: "btn block", type: "button", style: "margin-top:10px", text: "Discard", onclick: () => { store.del(QKEY); closeSheet(); } })));
+  }
+
+  function showQuestion(resumed) {
+    if (quiz.answered === quiz.idx) { // resumed after this question was already answered
+      if (quiz.idx < quiz.items.length - 1) quiz.idx++;
+      else return finish();
+    }
+    if (!resumed) quiz.qStart = Date.now();
+    const item = quiz.items[quiz.idx];
+    const q = viewQ(item);
+    $("#qCount").textContent = "Question " + (quiz.idx + 1) + " of " + quiz.items.length;
+    $$("#dots i").forEach((d, i) => {
+      d.className = i === quiz.idx ? "cur" : quiz.answers[i] ? (quiz.answers[i].ok ? "ok" : "bad") : "";
+    });
+    const tag = $("#qTag");
+    tag.className = "tag" + (item.rev ? " rev" : "");
+    tag.textContent = item.rev ? "↻ Revision · Day " + q.day : "★ Today's topic";
+    $("#qText").textContent = q.q;
+    const opts = $("#options");
+    opts.innerHTML = "";
+    q.o.forEach((o, i) => opts.append(h("button", { class: "opt", type: "button", onclick: () => answer(i) },
+      h("span", { class: "letter", text: LETTERS[i] }), h("span", { text: o }))));
+    $("#feedback").classList.add("hidden");
+    const nb = $("#nextBtn");
+    nb.disabled = true;
+    nb.textContent = "Choose an answer";
+    saveQuiz();
+    startTimer();
+    window.scrollTo(0, 0);
+  }
+
+  const ARC = 119.4;
+  function startTimer() {
+    clearInterval(quiz.timer);
+    const limit = CONFIG.SECONDS_PER_QUESTION;
+    let lastBuzz = null;
+    const tick = () => {
+      if (!quiz) return;
+      const left = Math.max(0, limit - (Date.now() - quiz.qStart) / 1000);
+      const sec = Math.ceil(left);
+      $("#timerText").textContent = sec;
+      $("#timerArc").style.strokeDashoffset = String(ARC * (1 - left / limit));
+      $("#timer").classList.toggle("low", left <= 10);
+      if (sec <= 5 && sec > 0 && sec !== lastBuzz) { lastBuzz = sec; vibrate(35); }
+      if (left <= 0) answer(-1);
+    };
+    tick();
+    quiz.timer = setInterval(tick, 200);
+  }
+
+  function answer(choice) {
+    if (!quiz || quiz.answered === quiz.idx) return;
+    clearInterval(quiz.timer);
+    quiz.answered = quiz.idx;
+    const item = quiz.items[quiz.idx];
+    const q = viewQ(item);
+    quiz.time += Math.min(CONFIG.SECONDS_PER_QUESTION, (Date.now() - quiz.qStart) / 1000);
+    const ok = choice === q.a;
+    if (ok) quiz.score++;
+    quiz.answers[quiz.idx] = { id: q.id, choice, ok, rev: item.rev };
+    if (!ok) vibrate(choice === -1 ? [80, 60, 80] : 180);
+
+    $$("#options .opt").forEach((b, i) => {
+      b.disabled = true;
+      if (i === q.a) b.classList.add("correct");
+      else if (i === choice) b.classList.add("wrong");
+      else b.classList.add("dim");
+    });
+    $$("#dots i")[quiz.idx].className = ok ? "ok" : "bad";
+    const fb = $("#feedback");
+    fb.className = "feedback " + (ok ? "ok" : choice === -1 ? "time" : "bad");
+    fb.innerHTML = "";
+    add(fb, 
+      h("div", { class: "fb-title", text: ok ? "✅ Correct!" : choice === -1 ? "⏰ Time's up!" : "❌ Not quite" }),
+      ok ? null : h("div", { class: "fb-ans" }, "Correct answer: ", h("strong", { text: LETTERS[q.a] + ") " + q.o[q.a] })),
+      h("div", { class: "fb-exp", text: q.e }));
+    const nb = $("#nextBtn");
+    nb.disabled = false;
+    nb.textContent = quiz.idx === quiz.items.length - 1 ? "See my result →" : "Next question →";
+    saveQuiz();
+    setTimeout(() => fb.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+  }
+
+  $("#nextBtn").onclick = () => {
+    if (!quiz || quiz.answered !== quiz.idx) return;
+    if (quiz.idx < quiz.items.length - 1) { quiz.idx++; showQuestion(false); }
+    else finish();
+  };
+
+  function abandonQuiz() {
+    if (quiz) clearInterval(quiz.timer);
+    quiz = null;
+    store.del(QKEY);
+  }
+  $("#quitBtn").onclick = () => {
+    if (!confirm("Quit this quiz? Your progress in this attempt will be lost.")) return;
+    abandonQuiz();
+    window.history.back();
+  };
+
+  // ================= result =================
+  let reviewFilter = "all";
+  function finish() {
+    clearInterval(quiz.timer);
+    quiz.finished = true;
+    store.del(QKEY);
+    const total = quiz.items.length;
+    const p = pctOf(quiz.score, total);
+    try { window.history.replaceState({ v: "#result" }, "", "#result"); } catch (e) {}
+    $("#resDay").textContent = "Day " + quiz.day + " · " + DAYS[quiz.day - 1].topic;
+    $("#resScore").textContent = quiz.score + "/" + total;
+    $("#resPct").textContent = p + "% · " + fmtTime(quiz.time);
+    $("#resRing").style.background = "conic-gradient(var(--" + (p >= 75 ? "ok" : p >= 50 ? "warn" : "bad") + ") " + p * 3.6 + "deg, var(--surface-2) 0)";
+    $("#resMsg").textContent = p >= 90 ? "Outstanding! 🌟" : p >= 75 ? "Great work! 👏" : p >= 50 ? "Good effort 👍" : "Keep practising 💪";
+    const newA = quiz.answers.filter((a) => a && !a.rev), revA = quiz.answers.filter((a) => a && a.rev);
+    const split = $("#resSplit");
+    split.innerHTML = "";
+    split.append(h("div", null, h("b", { text: newA.filter((a) => a.ok).length + "/" + newA.length }), "Today's topic"));
+    if (revA.length) split.append(h("div", null, h("b", { text: revA.filter((a) => a.ok).length + "/" + revA.length }), "Revision"));
+    split.append(h("div", null, h("b", { text: quiz.answers.filter((a) => a && a.choice === -1).length }), "Timed out"));
+    reviewFilter = "all";
+    $$("#v-result .seg").forEach((b) => b.classList.toggle("active", b.dataset.rv === "all"));
+    renderReview();
+    $("#resRank").classList.add("hidden");
+    show("result");
+    if (p >= 90) confetti();
+
+    const rec = {
+      admission: user.admission, section: user.section, day: quiz.day, score: quiz.score, total, timeSec: Math.round(quiz.time),
+      answers: quiz.answers.filter(Boolean).map((a) => ({ id: a.id, ok: a.ok ? 1 : 0, timeout: a.choice === -1 ? 1 : 0 })),
+    };
+    history[quiz.day] = { day: quiz.day, score: quiz.score, total, timeSec: rec.timeSec };
+    saveCache();
+    save(rec);
+  }
+
+  function renderReview() {
+    const rv = $("#review");
+    rv.innerHTML = "";
+    const list = quiz.answers.map((a, i) => ({ a, i })).filter((x) => x.a && (reviewFilter === "all" || !x.a.ok));
+    if (!list.length) { rv.append(h("div", { class: "empty" }, h("div", { class: "e-icon", text: "🎯" }), "No wrong answers. Perfect!")); return; }
+    list.forEach(({ a, i }) => {
+      const q = viewQ(quiz.items[i]);
+      rv.append(h("div", { class: "rv" + (a.ok ? "" : " bad") },
+        h("div", { class: "rq", text: i + 1 + ". " + q.q }),
+        h("div", { class: "ra" },
+          a.ok ? "✅ " : a.choice === -1 ? "⏰ Not answered · " : "❌ You chose " + LETTERS[a.choice] + " · ",
+          h("strong", { text: "Answer: " + LETTERS[q.a] + ") " + q.o[q.a] })),
+        h("div", { class: "rexp", text: q.e })));
+    });
+  }
+  $$("#v-result .seg").forEach((b) => (b.onclick = () => {
+    reviewFilter = b.dataset.rv;
+    $$("#v-result .seg").forEach((x) => x.classList.toggle("active", x === b));
+    renderReview();
+  }));
+
+  async function save(rec) {
+    const st = $("#saveStatus"), retry = $("#retrySave");
+    st.className = "save-status";
+    st.textContent = "Saving your score…";
+    retry.classList.add("hidden");
+    try {
+      await Api.submit(rec);
+      st.className = "save-status ok";
+      st.textContent = "✓ Score saved" + (Api.demo ? " (demo)" : "");
+      removePending(rec);
+      showRank(rec.day);
+    } catch (e) {
+      st.className = "save-status bad";
+      st.textContent = "Not saved yet (" + e.message + "). We'll retry automatically when you're online.";
+      addPending(rec);
+      retry.classList.remove("hidden");
+      retry.onclick = () => save(rec);
+    }
+  }
+  async function showRank(day) {
+    try {
+      const s = await Api.summary(user.admission, day);
+      summaries[day] = s;
+      saveCache();
+      const me = s.daily.me;
+      if (me && currentView === "result") {
+        const el = $("#resRank");
+        el.textContent = "🏅 #" + me.sectionRank + " in " + me.section + " · #" + me.rank + " of " + me.of + " overall today";
+        el.classList.remove("hidden");
+      }
+    } catch (e) {}
+  }
+
+  $("#homeBtn").onclick = () => { quiz = null; history_push("#home"); route(); };
+  $("#shareBtn").onclick = async () => {
+    const text = "I scored " + $("#resScore").textContent + " on Day " + (quiz ? quiz.day : "") + " of AI Daily Practice (Class 10)! 🤖 Try today's quiz:";
+    const url = location.origin + location.pathname;
+    if (navigator.share) { try { await navigator.share({ title: "AI Daily Practice", text, url }); } catch (e) {} }
+    else window.open("https://wa.me/?text=" + encodeURIComponent(text + " " + url), "_blank", "noopener");
+  };
+
+  // ================= pending (offline) saves =================
+  function addPending(rec) {
+    const p = store.get("ailms_pending", []).filter((r) => !(r.admission === rec.admission && r.day === rec.day));
+    p.push(rec);
+    store.set("ailms_pending", p);
+  }
+  function removePending(rec) {
+    store.set("ailms_pending", store.get("ailms_pending", []).filter((r) => !(r.admission === rec.admission && r.day === rec.day)));
+  }
+  async function flushPending() {
+    const list = store.get("ailms_pending", []);
+    if (!list.length) return;
+    let sent = 0;
+    for (const rec of list) {
+      try { await Api.submit(rec); removePending(rec); sent++; } catch (e) { break; }
+    }
+    if (sent) { toast("✓ " + sent + " saved score" + (sent > 1 ? "s" : "") + " synced"); if (currentView === "home") refreshSummary(latestUnlocked()); }
+  }
+  function updateOnline() {
+    $("#offlinePill").classList.toggle("hidden", navigator.onLine !== false || Api.demo);
+    if (navigator.onLine) flushPending();
+  }
+  window.addEventListener("online", updateOnline);
+  window.addEventListener("offline", updateOnline);
+
+  // ================= confetti =================
+  function confetti() {
+    const c = $("#confetti");
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ctx = c.getContext("2d");
+    const W = (c.width = innerWidth * devicePixelRatio), H = (c.height = innerHeight * devicePixelRatio);
+    const colors = ["#5b4ff5", "#8b5cf6", "#f2b01e", "#0f9d6b", "#e0453a", "#38bdf8"];
+    const parts = Array.from({ length: 140 }, () => ({
+      x: W / 2, y: H * 0.35, vx: (Math.random() - 0.5) * 18 * devicePixelRatio, vy: (Math.random() * -16 - 4) * devicePixelRatio,
+      s: (Math.random() * 6 + 4) * devicePixelRatio, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3, c: colors[(Math.random() * colors.length) | 0],
+    }));
+    let frame = 0;
+    (function draw() {
+      ctx.clearRect(0, 0, W, H);
+      parts.forEach((p) => { p.vy += 0.45 * devicePixelRatio; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore(); });
+      if (++frame < 160) requestAnimationFrame(draw); else ctx.clearRect(0, 0, W, H);
+    })();
+  }
+
+  // ================= install (PWA) =================
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    const until = store.get("ailms_install_later", 0);
+    if (Date.now() > until) $("#installCard").classList.remove("hidden");
+  });
+  async function promptInstall() {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    try { await deferredInstall.userChoice; } catch (e) {}
+    deferredInstall = null;
+    $("#installCard").classList.add("hidden");
+  }
+  $("#installNow").onclick = promptInstall;
+  $("#installLater").onclick = () => { store.set("ailms_install_later", Date.now() + 7 * 86400000); $("#installCard").classList.add("hidden"); };
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  }
+
+  // ================= boot =================
+  function boot() {
+    if (Api.demo) $("#demoPill").classList.remove("hidden");
+    updateOnline();
+    if (!user) { showLogin(""); return; }
+    loadCache();
+    updateBrand();
+    try { window.history.replaceState({ v: "base" }, "", TAB_VIEWS.includes(location.hash.slice(1)) ? location.hash : "#home"); } catch (e) {}
+    route();
+    checkUnfinishedQuiz();
+  }
+  boot();
+})();
