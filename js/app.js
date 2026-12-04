@@ -54,10 +54,15 @@
   }
 
   // ================= days / dates =================
-  const DAYS = QUESTION_BANK.filter(Boolean);
+  const DAYS = buildSchedule();
   const TOTAL_DAYS = DAYS.length;
   const BY_ID = {};
-  DAYS.forEach((d) => d.questions.forEach((q) => (BY_ID[q.id] = q)));
+  DAYS.forEach((d) => d.questions.concat(d.adv).forEach((q) => (BY_ID[q.id] = q)));
+  const REV_DAY_Q = 30, ADV_Q = 10;
+  const advSeconds = () => CONFIG.ADV_SECONDS || 90;
+  const isRev = (n) => DAYS[n - 1] && DAYS[n - 1].kind === "rev";
+  const dayTotal = (d) => d.kind === "rev" ? REV_DAY_Q : Math.min(CONFIG.NEW_PER_DAY, d.questions.length) + (d.prev ? CONFIG.REVISION_PER_DAY : 0);
+  const dayQText = (d) => d.kind === "rev" ? "30 revision questions (5 from each day)" : d.prev ? "10 new + 10 from Day " + d.prev.day : "10 new";
   const UNITS = [];
   DAYS.forEach((d) => { let u = UNITS.find((x) => x.name === d.unit); if (!u) UNITS.push((u = { name: d.unit, days: [] })); u.days.push(d.day); });
   function parseDate(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
@@ -76,6 +81,7 @@
   let user = store.get("ailms_user", null); // {admission, section, name}
   let settings = Object.assign({ vibrate: true }, store.get("ailms_settings", {}));
   let history = {};       // day -> {score,total,timeSec}
+  let advHistory = {};    // day -> advanced challenge score
   let summaries = {};     // day -> summary from server
   let lbMode = "daily";
   let lbDay = null;
@@ -87,10 +93,10 @@
   const cacheKey = () => "ailms_cache_" + (user ? user.admission : "");
   function loadCache() {
     const c = store.get(cacheKey(), null);
-    if (c) { history = c.history || {}; summaries = c.summaries || {}; }
-    else { history = {}; summaries = {}; }
+    if (c) { history = c.history || {}; summaries = c.summaries || {}; advHistory = c.advHistory || {}; }
+    else { history = {}; summaries = {}; advHistory = {}; }
   }
-  function saveCache() { store.set(cacheKey(), { history, summaries }); }
+  function saveCache() { store.set(cacheKey(), { history, summaries, advHistory }); }
 
   // ================= views / routing =================
   const TAB_VIEWS = ["home", "board", "progress"];
@@ -302,11 +308,11 @@
       const n = latestUnlocked();
       const d = DAYS[n - 1];
       const r = history[n];
-      const total = Math.min(CONFIG.NEW_PER_DAY, d.questions.length) + (n > 1 ? CONFIG.REVISION_PER_DAY : 0);
+      const total = dayTotal(d);
       add(card, 
         h("div", { class: "eyebrow", text: cd > TOTAL_DAYS ? "All " + TOTAL_DAYS + " days open" : "Today · Day " + n + " of " + TOTAL_DAYS }),
         h("h2", { text: d.topic }),
-        h("div", { class: "meta", text: unitShort(d.unit) + " · " + total + " questions · " + CONFIG.SECONDS_PER_QUESTION + "s each" }),
+        h("div", { class: "meta", text: (d.kind === "rev" ? "🔁 Revision day" : unitShort(d.unit)) + " · " + total + " questions · " + CONFIG.SECONDS_PER_QUESTION + "s each" }),
         r ? h("div", { class: "done-badge", text: "✓ Your score: " + r.score + "/" + r.total }) : null,
         h("button", { class: "hero-btn", type: "button", text: r ? "Try again" : "Start Day " + n + " →", onclick: () => startQuiz(n) }));
     }
@@ -336,10 +342,10 @@
           h("span", { class: "chev", text: "▾" })),
         h("div", { class: "tiles" }, u.days.map((n) => {
           const open = isUnlocked(n), r = history[n];
-          const cls = "tile" + (open ? " open" : " locked") + (r ? " done" : "") + (n === currentDay() ? " today" : "");
+          const cls = "tile" + (open ? " open" : " locked") + (r ? " done" : "") + (n === currentDay() ? " today" : "") + (isRev(n) ? " rev" : "");
           return h("button", { class: cls, type: "button", "aria-label": "Day " + n + (open ? "" : " (locked)"), onclick: () => openDaySheet(n) },
             open ? String(n) : "🔒",
-            h("small", { text: r ? r.score + "/" + r.total : open ? (n === currentDay() ? "Today" : "Open") : "Day " + n }));
+            h("small", { text: r ? r.score + "/" + r.total : isRev(n) ? "Revision" : open ? (n === currentDay() ? "Today" : "Open") : "Day " + n }));
         })));
       list.append(det);
     });
@@ -354,11 +360,14 @@
       h("div", { class: "small muted", text: "Day " + n + " · " + fmtDate(dateOfDay(n)) }),
       h("h2", { text: d.topic }),
       h("div", { class: "small muted", text: d.unit, style: "margin-bottom:12px" }),
-      h("div", { class: "kv" }, h("span", { class: "muted", text: "Questions" }), h("strong", { text: (n > 1 ? "10 new + 10 revision" : "10 new") })),
+      h("div", { class: "kv" }, h("span", { class: "muted", text: "Questions" }), h("strong", { text: dayQText(d) })),
       h("div", { class: "kv" }, h("span", { class: "muted", text: "Time" }), h("strong", { text: CONFIG.SECONDS_PER_QUESTION + " sec per question" })),
       h("div", { class: "kv" }, h("span", { class: "muted", text: "Your latest score" }), h("strong", { text: r ? r.score + "/" + r.total + " · " + fmtTime(r.timeSec) : "Not attempted" })),
       h("button", { class: "btn primary block lg", type: "button", style: "margin-top:16px", text: r ? "Try again" : "Start Day " + n, onclick: () => { closeSheet(true); startQuiz(n); } }),
-      r ? h("p", { class: "small muted center", text: "Your latest attempt replaces the earlier score." }) : null));
+      r ? h("p", { class: "small muted center", text: "Your latest attempt replaces the earlier score." }) : null,
+      d.adv.length ? h("button", { class: "btn block adv-btn", type: "button", style: "margin-top:10px",
+        text: "🚀 Advanced challenge" + (advHistory[n] ? " · your score " + advHistory[n].score + "/" + advHistory[n].total : " (optional)"),
+        onclick: () => { closeSheet(true); startQuiz(n, "adv"); } }) : null));
   }
 
   // ================= summary loading =================
@@ -372,6 +381,8 @@
       summaries[day] = s;
       history = {};
       (s.history || []).forEach((r) => (history[r.day] = r));
+      advHistory = {};
+      (s.advHistory || []).forEach((r) => (advHistory[r.day] = r));
       if (s.name && s.name !== user.name) { user.name = s.name; store.set("ailms_user", user); }
       saveCache();
       loadingDay = null;
@@ -496,7 +507,7 @@
     // unit accuracy from the latest score of each day in that unit
     const unitStats = UNITS.map((u) => {
       let a = 0, c = 0;
-      u.days.forEach((n) => { if (history[n]) { a += history[n].total; c += history[n].score; } });
+      u.days.forEach((n) => { if (history[n] && !isRev(n)) { a += history[n].total; c += history[n].score; } });
       return { u, a, c, p: a ? pctOf(c, a) : null };
     }).filter((x) => x.a);
     const weak = unitStats.filter((x) => x.p < 60);
@@ -518,14 +529,20 @@
     const q = BY_ID[item.id];
     return { id: q.id, day: q.day, q: q.q, e: q.e, o: item.order.map((i) => q.o[i]), a: item.order.indexOf(q.a) };
   }
-  function buildItems(day) {
+  function buildItems(day, kind) {
     const d = DAYS[day - 1];
+    if (kind === "adv") return shuffle(d.adv).slice(0, ADV_Q).map((q) => makeItem(q, false));
+    if (d.kind === "rev") { // 5 random questions from each of the block's days (6 each for a 5-day block)
+      const per = Math.ceil(REV_DAY_Q / d.from.length);
+      let pool = [];
+      d.from.forEach((t) => (pool = pool.concat(shuffle(t.questions).slice(0, per))));
+      return shuffle(pool).slice(0, REV_DAY_Q).map((q) => makeItem(q, true));
+    }
     const fresh = shuffle(d.questions).slice(0, CONFIG.NEW_PER_DAY).map((q) => makeItem(q, false));
-    let pool = [];
-    for (let i = 0; i < day - 1; i++) pool = pool.concat(DAYS[i].questions);
-    const rev = shuffle(pool).slice(0, CONFIG.REVISION_PER_DAY).map((q) => makeItem(q, true));
+    const rev = d.prev ? shuffle(d.prev.questions).slice(0, CONFIG.REVISION_PER_DAY).map((q) => makeItem(q, true)) : [];
     return fresh.concat(rev);
   }
+  const secPerQ = () => (quiz && quiz.kind === "adv" ? advSeconds() : CONFIG.SECONDS_PER_QUESTION);
 
   const QKEY = "ailms_quiz";
   // Random ID for this phone/browser, so the teacher can spot one device submitting for many students.
@@ -542,17 +559,19 @@
   })();
   const saveQuiz = () => { if (quiz && !quiz.finished) store.set(QKEY, Object.assign({}, quiz, { timer: null })); };
 
-  function startQuiz(day) {
+  function startQuiz(day, kind) {
     if (!isUnlocked(day)) return;
+    kind = kind === "adv" ? "adv" : "main";
+    if (kind === "adv" && !DAYS[day - 1].adv.length) return;
     store.del(QKEY);
-    quiz = { admission: user.admission, day, items: buildItems(day), idx: 0, score: 0, time: 0, answers: [], answered: -1, qStart: Date.now(), timer: null, token: null };
+    quiz = { admission: user.admission, day, kind, items: buildItems(day, kind), idx: 0, score: 0, time: 0, answers: [], answered: -1, qStart: Date.now(), timer: null, token: null };
     const q0 = quiz;
-    Api.start(user.admission, day).then((r) => { q0.token = r.token; saveQuiz(); }).catch((e) => { if (/too many/i.test(e.message) && typeof toast === "function") toast(e.message); });
+    Api.start(user.admission, day, kind).then((r) => { q0.token = r.token; saveQuiz(); }).catch((e) => { if (/too many/i.test(e.message) && typeof toast === "function") toast(e.message); });
     enterQuiz();
   }
 
   function enterQuiz() {
-    $("#quizDayLabel").textContent = "Day " + quiz.day + " · " + DAYS[quiz.day - 1].topic;
+    $("#quizDayLabel").textContent = (quiz.kind === "adv" ? "🚀 Advanced · " : "") + "Day " + quiz.day + " · " + DAYS[quiz.day - 1].topic;
     $("#dots").innerHTML = "";
     quiz.items.forEach(() => $("#dots").append(h("i")));
     show("quiz");
@@ -584,8 +603,8 @@
       d.className = i === quiz.idx ? "cur" : quiz.answers[i] ? (quiz.answers[i].ok ? "ok" : "bad") : "";
     });
     const tag = $("#qTag");
-    tag.className = "tag" + (item.rev ? " rev" : "");
-    tag.textContent = item.rev ? "↻ Revision · Day " + q.day : "★ Today's topic";
+    tag.className = "tag" + (item.rev ? " rev" : "") + (quiz.kind === "adv" ? " adv" : "");
+    tag.textContent = quiz.kind === "adv" ? "🚀 Advanced" : item.rev ? "↻ Revision · Day " + q.day : "★ Today's topic";
     $("#qText").textContent = q.q;
     const opts = $("#options");
     opts.innerHTML = "";
@@ -603,7 +622,7 @@
   const ARC = 119.4;
   function startTimer() {
     clearInterval(quiz.timer);
-    const limit = CONFIG.SECONDS_PER_QUESTION;
+    const limit = secPerQ();
     let lastBuzz = null;
     const tick = () => {
       if (!quiz) return;
@@ -625,7 +644,7 @@
     quiz.answered = quiz.idx;
     const item = quiz.items[quiz.idx];
     const q = viewQ(item);
-    quiz.time += Math.min(CONFIG.SECONDS_PER_QUESTION, (Date.now() - quiz.qStart) / 1000);
+    quiz.time += Math.min(secPerQ(), (Date.now() - quiz.qStart) / 1000);
     const ok = choice === q.a;
     if (ok) quiz.score++;
     quiz.answers[quiz.idx] = { id: q.id, choice, ok, rev: item.rev };
@@ -678,7 +697,8 @@
     const total = quiz.items.length;
     const p = pctOf(quiz.score, total);
     try { window.history.replaceState({ v: "#result" }, "", "#result"); } catch (e) {}
-    $("#resDay").textContent = "Day " + quiz.day + " · " + DAYS[quiz.day - 1].topic;
+    const isAdv = quiz.kind === "adv", dd = DAYS[quiz.day - 1];
+    $("#resDay").textContent = (isAdv ? "🚀 Advanced challenge · " : "") + "Day " + quiz.day + " · " + dd.topic;
     $("#resScore").textContent = quiz.score + "/" + total;
     $("#resPct").textContent = p + "% · " + fmtTime(quiz.time);
     $("#resRing").style.background = "conic-gradient(var(--" + (p >= 75 ? "ok" : p >= 50 ? "warn" : "bad") + ") " + p * 3.6 + "deg, var(--surface-2) 0)";
@@ -686,23 +706,33 @@
     const newA = quiz.answers.filter((a) => a && !a.rev), revA = quiz.answers.filter((a) => a && a.rev);
     const split = $("#resSplit");
     split.innerHTML = "";
-    split.append(h("div", null, h("b", { text: newA.filter((a) => a.ok).length + "/" + newA.length }), "Today's topic"));
+    if (newA.length) split.append(h("div", null, h("b", { text: newA.filter((a) => a.ok).length + "/" + newA.length }), isAdv ? "Advanced" : "Today's topic"));
     if (revA.length) split.append(h("div", null, h("b", { text: revA.filter((a) => a.ok).length + "/" + revA.length }), "Revision"));
     split.append(h("div", null, h("b", { text: quiz.answers.filter((a) => a && a.choice === -1).length }), "Timed out"));
     reviewFilter = "all";
     $$("#v-result .seg").forEach((b) => b.classList.toggle("active", b.dataset.rv === "all"));
     renderReview();
     $("#resRank").classList.add("hidden");
+    const ac = $("#advCard");
+    ac.innerHTML = "";
+    ac.classList.toggle("hidden", isAdv || !dd.adv.length);
+    if (!isAdv && dd.adv.length) {
+      const day = quiz.day;
+      add(ac,
+        h("div", { class: "adv-title", text: "🚀 Elevate your practice to advanced level" }),
+        h("div", { class: "small", text: "10 tougher, CBSE-style questions on today's topic · " + advSeconds() + "s each · optional, not counted in the leaderboard" + (advHistory[day] ? " · last score " + advHistory[day].score + "/" + advHistory[day].total : "") }),
+        h("button", { class: "btn primary block", type: "button", style: "margin-top:10px", text: "Take the challenge →", onclick: () => startQuiz(day, "adv") }));
+    }
     show("result");
     if (p >= 90) confetti();
 
     const rec = {
-      admission: user.admission, section: user.section, day: quiz.day, score: quiz.score, total, timeSec: Math.round(quiz.time),
+      admission: user.admission, section: user.section, day: quiz.day, kind: quiz.kind || "main", score: quiz.score, total, timeSec: Math.round(quiz.time),
       token: quiz.token,
       device: deviceId,
       answers: quiz.answers.filter(Boolean).map((a) => ({ id: a.id, ok: a.ok ? 1 : 0, timeout: a.choice === -1 ? 1 : 0 })),
     };
-    history[quiz.day] = { day: quiz.day, score: quiz.score, total, timeSec: rec.timeSec };
+    (isAdv ? advHistory : history)[quiz.day] = { day: quiz.day, score: quiz.score, total, timeSec: rec.timeSec };
     saveCache();
     save(rec);
   }
@@ -738,7 +768,7 @@
       st.className = "save-status ok";
       st.textContent = "✓ Score saved" + (Api.demo ? " (demo)" : "");
       removePending(rec);
-      showRank(rec.day);
+      if (rec.kind !== "adv") showRank(rec.day);
     } catch (e) {
       if (/session|too fast|too many/i.test(e.message)) { // rejected by the anti-script check: retrying won't help
         st.className = "save-status bad";
@@ -777,12 +807,13 @@
 
   // ================= pending (offline) saves =================
   function addPending(rec) {
-    const p = store.get("ailms_pending", []).filter((r) => !(r.admission === rec.admission && r.day === rec.day));
+    const same = (r) => r.admission === rec.admission && r.day === rec.day && (r.kind || "main") === (rec.kind || "main");
+    const p = store.get("ailms_pending", []).filter((r) => !same(r));
     p.push(rec);
     store.set("ailms_pending", p);
   }
   function removePending(rec) {
-    store.set("ailms_pending", store.get("ailms_pending", []).filter((r) => !(r.admission === rec.admission && r.day === rec.day)));
+    store.set("ailms_pending", store.get("ailms_pending", []).filter((r) => !(r.admission === rec.admission && r.day === rec.day && (r.kind || "main") === (rec.kind || "main"))));
   }
   async function flushPending() {
     const list = store.get("ailms_pending", []);
