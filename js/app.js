@@ -528,6 +528,18 @@
   }
 
   const QKEY = "ailms_quiz";
+  // Random ID for this phone/browser, so the teacher can spot one device submitting for many students.
+  const deviceId = (() => {
+    let d = store.get("ailms_device", "");
+    if (!/^[A-Za-z0-9]{12,16}$/.test(d)) {
+      const b = new Uint8Array(12);
+      if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(b);
+      else b.forEach((_, i) => (b[i] = Math.random() * 256));
+      d = Array.from(b, (x) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x % 32]).join("");
+      store.set("ailms_device", d);
+    }
+    return d;
+  })();
   const saveQuiz = () => { if (quiz && !quiz.finished) store.set(QKEY, Object.assign({}, quiz, { timer: null })); };
 
   function startQuiz(day) {
@@ -687,6 +699,7 @@
     const rec = {
       admission: user.admission, section: user.section, day: quiz.day, score: quiz.score, total, timeSec: Math.round(quiz.time),
       token: quiz.token,
+      device: deviceId,
       answers: quiz.answers.filter(Boolean).map((a) => ({ id: a.id, ok: a.ok ? 1 : 0, timeout: a.choice === -1 ? 1 : 0 })),
     };
     history[quiz.day] = { day: quiz.day, score: quiz.score, total, timeSec: rec.timeSec };
