@@ -533,7 +533,9 @@
   function startQuiz(day) {
     if (!isUnlocked(day)) return;
     store.del(QKEY);
-    quiz = { admission: user.admission, day, items: buildItems(day), idx: 0, score: 0, time: 0, answers: [], answered: -1, qStart: Date.now(), timer: null };
+    quiz = { admission: user.admission, day, items: buildItems(day), idx: 0, score: 0, time: 0, answers: [], answered: -1, qStart: Date.now(), timer: null, token: null };
+    const q0 = quiz;
+    Api.start(user.admission, day).then((r) => { q0.token = r.token; saveQuiz(); }).catch((e) => { if (/too many/i.test(e.message) && typeof toast === "function") toast(e.message); });
     enterQuiz();
   }
 
@@ -684,6 +686,7 @@
 
     const rec = {
       admission: user.admission, section: user.section, day: quiz.day, score: quiz.score, total, timeSec: Math.round(quiz.time),
+      token: quiz.token,
       answers: quiz.answers.filter(Boolean).map((a) => ({ id: a.id, ok: a.ok ? 1 : 0, timeout: a.choice === -1 ? 1 : 0 })),
     };
     history[quiz.day] = { day: quiz.day, score: quiz.score, total, timeSec: rec.timeSec };
@@ -724,6 +727,12 @@
       removePending(rec);
       showRank(rec.day);
     } catch (e) {
+      if (/session|too fast|too many/i.test(e.message)) { // rejected by the anti-script check: retrying won't help
+        st.className = "save-status bad";
+        st.textContent = "Not saved: " + e.message;
+        removePending(rec);
+        return;
+      }
       st.className = "save-status bad";
       st.textContent = "Not saved yet (" + e.message + "). We'll retry automatically when you're online.";
       addPending(rec);
@@ -767,7 +776,7 @@
     if (!list.length) return;
     let sent = 0;
     for (const rec of list) {
-      try { await Api.submit(rec); removePending(rec); sent++; } catch (e) { break; }
+      try { await Api.submit(rec); removePending(rec); sent++; } catch (e) { if (/session|too fast|too many/i.test(e.message)) { removePending(rec); continue; } break; }
     }
     if (sent) { toast("✓ " + sent + " saved score" + (sent > 1 ? "s" : "") + " synced"); if (currentView === "home") refreshSummary(latestUnlocked()); }
   }
