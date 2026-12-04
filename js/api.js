@@ -69,7 +69,7 @@ const DemoBackend = (() => {
     if (p.action === "submit") {
       const adm = String(p.admission).trim().toUpperCase();
       const i = rows.findIndex((r) => r.admission === adm && r.day === p.day);
-      const row = { admission: adm, section: p.section, day: p.day, score: p.score, total: p.total, timeSec: p.timeSec, attempts: 1, updated: Date.now() };
+      const row = { admission: adm, section: p.section, day: p.day, score: p.score, total: p.total, timeSec: p.timeSec, attempts: 1, updated: Date.now(), device: p.device || "" };
       if (i >= 0) { row.attempts = (rows[i].attempts || 1) + 1; rows[i] = row; } else rows.push(row);
       save(KEY, rows);
       const qs = load(QKEY);
