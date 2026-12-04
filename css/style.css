@@ -471,3 +471,12 @@ body.teacher main.t-main { max-width: 1100px; }
 @media (max-width: 699px) { .t-sort { display: block; margin-bottom: 10px; } }
 .q-opt { padding: 8px 12px; border-radius: 10px; background: var(--surface-2); margin: 6px 0; font-size: .9rem; }
 .q-opt.ok { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+
+/* ---------- revision days & advanced challenge ---------- */
+.tile.rev:not(.done) { border-style: dashed; }
+.tile.rev small { font-size: .62rem; }
+.tag.adv { background: var(--primary-soft); color: var(--primary); }
+.adv-card { margin: 16px 0 4px; padding: 14px 16px; border-radius: 16px; text-align: left;
+  background: linear-gradient(135deg, var(--primary-soft), var(--surface-2)); border: 1px solid var(--primary); }
+.adv-card .adv-title { font-weight: 700; font-size: 1.02rem; margin-bottom: 4px; color: var(--primary); }
+.adv-btn { border-color: var(--primary); color: var(--primary); }
