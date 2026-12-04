@@ -65,6 +65,7 @@ const DemoBackend = (() => {
       const a = String(p.admission).trim().toUpperCase();
       return { admission: a, found: !!NAMES[a], name: NAMES[a] || "", short: shortName(NAMES[a]) };
     }
+    if (p.action === "start") return { token: "demo-" + Date.now() };
     if (p.action === "submit") {
       const adm = String(p.admission).trim().toUpperCase();
       const i = rows.findIndex((r) => r.admission === adm && r.day === p.day);
@@ -108,6 +109,7 @@ const Api = (() => {
   return {
     demo,
     lookup: (admission) => post({ action: "lookup", admission }),
+    start: (admission, day) => post({ action: "start", admission, day }),
     submit: (r) => post(Object.assign({ action: "submit" }, r)),
     summary: (admission, day) => post({ action: "summary", admission, day, top: CONFIG.LEADERBOARD_SIZE }),
     teacher: (pin) => post({ action: "teacher", pin }),
