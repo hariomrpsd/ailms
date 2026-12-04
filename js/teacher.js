@@ -215,6 +215,27 @@
         data,
       };
     }
+    if (view === "devices") {
+      const m = {};
+      filtered(true).forEach((r) => {
+        if (!r.device) return;
+        const g = m[r.device] || (m[r.device] = { device: r.device, adms: {}, attempts: 0, updated: 0 });
+        g.adms[r.admission] = r.name || "Adm. " + r.admission;
+        g.attempts++;
+        if (r.updated > g.updated) g.updated = r.updated;
+      });
+      const data = Object.values(m).map((g) => ({ device: g.device, count: Object.keys(g.adms).length, students: Object.keys(g.adms).map((a) => g.adms[a] + " (" + a + ")").join(", "), attempts: g.attempts, updated: g.updated }))
+        .filter((g) => g.count > 1);
+      if (!sort.key) data.sort((a, b) => b.count - a.count || b.updated - a.updated);
+      return {
+        note: "Phones/browsers that submitted scores for more than one admission number (latest attempt per day only; the Log tab in the Sheet has every attempt). Siblings or a shared family phone can also appear here.",
+        cols: [
+          { k: "device", t: "Device ID", title: 1 }, { k: "count", t: "Adm. numbers", n: 1 },
+          { k: "students", t: "Students", wrap: 1 }, { k: "attempts", t: "Day scores", n: 1 }, { k: "updated", t: "Last used", f: fmtDT },
+        ],
+        data,
+      };
+    }
     // questions
     const q = $("#fSearch").value.trim().toLowerCase();
     const data = questions.filter((x) => BY_ID[x.id] && (!d || x.day === d) && (!q || BY_ID[x.id].q.toLowerCase().includes(q)))
