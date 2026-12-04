@@ -53,7 +53,7 @@ const Ranking = (() => {
 
 // ---- Demo backend (browser only) ----
 const DemoBackend = (() => {
-  const KEY = "ailms_demo_rows", QKEY = "ailms_demo_q";
+  const KEY = "ailms_demo_rows", QKEY = "ailms_demo_q", AKEY = "ailms_demo_adv";
   // A few made-up names so demo mode shows the welcome/name features.
   const NAMES = { "12345": "Demo Student", "555": "Aarav Sharma", "777": "Diya Verma", "888": "Kabir Singh", "999": "Ishita Rao" };
   const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) || (k === QKEY ? {} : []); } catch (e) { return k === QKEY ? {} : []; } };
@@ -68,6 +68,13 @@ const DemoBackend = (() => {
     if (p.action === "start") return { token: "demo-" + Date.now() };
     if (p.action === "submit") {
       const adm = String(p.admission).trim().toUpperCase();
+      if (p.kind === "adv") {
+        const ar = load(AKEY), j = ar.findIndex((r) => r.admission === adm && r.day === p.day);
+        const arow = { admission: adm, section: p.section, day: p.day, score: p.score, total: p.total, timeSec: p.timeSec, attempts: j >= 0 ? (ar[j].attempts || 1) + 1 : 1, updated: Date.now(), device: p.device || "" };
+        if (j >= 0) ar[j] = arow; else ar.push(arow);
+        save(AKEY, ar);
+        return { ok: true };
+      }
       const i = rows.findIndex((r) => r.admission === adm && r.day === p.day);
       const row = { admission: adm, section: p.section, day: p.day, score: p.score, total: p.total, timeSec: p.timeSec, attempts: 1, updated: Date.now(), device: p.device || "" };
       if (i >= 0) { row.attempts = (rows[i].attempts || 1) + 1; rows[i] = row; } else rows.push(row);
@@ -80,11 +87,16 @@ const DemoBackend = (() => {
       save(QKEY, qs);
       return { ok: true };
     }
-    if (p.action === "summary") return Ranking.summary(rows, p.admission, p.day, CONFIG.SECTIONS, p.top || 10, NAMES);
+    if (p.action === "summary") {
+      const adm = String(p.admission).trim().toUpperCase();
+      return Object.assign(Ranking.summary(rows, p.admission, p.day, CONFIG.SECTIONS, p.top || 10, NAMES),
+        { advHistory: load(AKEY).filter((r) => r.admission === adm) });
+    }
     if (p.action === "teacher") {
       if (String(p.pin) !== "1234") throw new Error("Wrong PIN (demo PIN is 1234)");
       return {
         rows: rows.map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "" })),
+        advRows: load(AKEY).map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "" })),
         roster: Object.keys(NAMES).map((a) => ({ admission: a, name: NAMES[a] })),
         questions: Object.values(load(QKEY)),
       };
@@ -109,7 +121,7 @@ const Api = (() => {
   return {
     demo,
     lookup: (admission) => post({ action: "lookup", admission }),
-    start: (admission, day) => post({ action: "start", admission, day }),
+    start: (admission, day, kind) => post({ action: "start", admission, day, kind: kind || "main" }),
     submit: (r) => post(Object.assign({ action: "submit" }, r)),
     summary: (admission, day) => post({ action: "summary", admission, day, top: CONFIG.LEADERBOARD_SIZE }),
     teacher: (pin) => post({ action: "teacher", pin }),
