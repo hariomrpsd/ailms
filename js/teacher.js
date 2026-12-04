@@ -14,9 +14,9 @@
   const pill = (p) => `<span class="pill ${p >= 75 ? "hi" : p >= 50 ? "mid" : "lo"}">${p}%</span>`;
   const LETTERS = ["A", "B", "C", "D"];
 
-  const DAYS = QUESTION_BANK.filter(Boolean);
+  const DAYS = buildSchedule();
   const BY_ID = {};
-  DAYS.forEach((d) => d.questions.forEach((q) => (BY_ID[q.id] = q)));
+  DAYS.forEach((d) => d.questions.concat(d.adv).forEach((q) => (BY_ID[q.id] = q)));
   function currentDay() {
     const [y, m, d] = CONFIG.START_DATE.split("-").map(Number);
     const n = new Date();
@@ -24,7 +24,7 @@
   }
   const latestDay = () => Math.max(1, Math.min(currentDay(), DAYS.length));
 
-  let rows = [], roster = [], questions = [];
+  let rows = [], roster = [], questions = [], advRows = [];
   let view = "students";
   let sort = { key: null, dir: 1 };
   let current = { cols: [], data: [] };
@@ -70,6 +70,7 @@
   async function load(pin) {
     const res = await Api.teacher(pin);
     rows = res.rows || [];
+    advRows = res.advRows || [];
     roster = res.roster || [];
     questions = res.questions || [];
   }
@@ -215,9 +216,28 @@
         data,
       };
     }
+    if (view === "advanced") {
+      const s = $("#fSection").value, q = $("#fSearch").value.trim().toUpperCase();
+      const data = advRows.filter((r) => (!s || r.section === s) && (!d || r.day === d) &&
+        (!q || r.admission.includes(q) || (r.name || "").toUpperCase().includes(q)))
+        .map((r) => Object.assign({}, r, { pct: pct(r.score, r.total), topic: (DAYS[r.day - 1] || {}).topic || "" }));
+      if (!sort.key) data.sort((a, b) => a.day - b.day || b.score - a.score || a.timeSec - b.timeSec);
+      return {
+        note: "Optional advanced challenge (10 harder questions per topic day). Latest attempt per student per day. Not counted in leaderboards.",
+        cols: [
+          { k: "name", t: "Name", title: 1, html: nameCell }, { k: "admission", t: "Adm. No." }, { k: "section", t: "Section" },
+          { k: "day", t: "Day", n: 1 }, { k: "topic", t: "Topic", wrap: 1 }, { k: "score", t: "Score", n: 1, f: (v, r) => r.score + "/" + r.total },
+          { k: "pct", t: "%", n: 1, html: (r) => pill(r.pct) }, { k: "timeSec", t: "Time", n: 1, f: fmtTime },
+          { k: "attempts", t: "Attempts", n: 1 }, { k: "updated", t: "Last attempt", f: fmtDT },
+        ],
+        data,
+      };
+    }
     if (view === "devices") {
+      const all = rows.concat(advRows);
       const m = {};
-      filtered(true).forEach((r) => {
+      const s0 = $("#fSection").value, d0 = Number($("#fDay").value);
+      all.filter((r) => (!s0 || r.section === s0) && (!d0 || r.day === d0)).forEach((r) => {
         if (!r.device) return;
         const g = m[r.device] || (m[r.device] = { device: r.device, adms: {}, attempts: 0, updated: 0 });
         g.adms[r.admission] = r.name || "Adm. " + r.admission;
@@ -238,14 +258,14 @@
     }
     // questions
     const q = $("#fSearch").value.trim().toLowerCase();
-    const data = questions.filter((x) => BY_ID[x.id] && (!d || x.day === d) && (!q || BY_ID[x.id].q.toLowerCase().includes(q)))
-      .map((x) => ({ id: x.id, day: x.day, text: BY_ID[x.id].q, asked: x.asked, correctPct: pct(x.correct, x.asked), timeout: x.timeout }));
+    const data = questions.filter((x) => BY_ID[x.id] && (!d || BY_ID[x.id].day === d) && (!q || BY_ID[x.id].q.toLowerCase().includes(q)))
+      .map((x) => ({ id: x.id, day: BY_ID[x.id].day, text: BY_ID[x.id].q, asked: x.asked, correctPct: pct(x.correct, x.asked), timeout: x.timeout }));
     if (!sort.key) data.sort((a, b) => a.correctPct - b.correctPct || b.asked - a.asked);
     return {
       note: "Every answer ever given (all attempts, today's and revision questions). Hardest questions first. Tap one to see it.",
       click: (r) => showQuestion(r.id),
       cols: [
-        { k: "id", t: "Question", title: 1, f: (v, r) => "Day " + r.day + " · Q" + r.id.split("q")[1] },
+        { k: "id", t: "Question", title: 1, f: (v, r) => "Day " + r.day + " · " + (r.id[0] === "a" ? "Adv " : "") + "Q" + r.id.split("q")[1] },
         { k: "text", t: "Text", wrap: 1, f: (v) => (v.length > 110 ? v.slice(0, 110) + "…" : v).replace(/\n/g, " ") },
         { k: "asked", t: "Times asked", n: 1 }, { k: "correctPct", t: "Correct", n: 1, html: (r) => pill(r.correctPct) },
         { k: "timeout", t: "Timed out", n: 1 },
@@ -331,7 +351,7 @@
     const q = BY_ID[id];
     const s = questions.find((x) => x.id === id) || { asked: 0, correct: 0, timeout: 0 };
     openSheet(`
-      <div class="small muted">Day ${q.day} · ${esc(DAYS[q.day - 1].topic)}</div>
+      <div class="small muted">Day ${q.day} · ${esc(DAYS[q.day - 1].topic)}${q.adv ? " · 🚀 Advanced" : ""}</div>
       <h2 style="white-space:pre-line;font-size:1.05rem;margin:8px 0 10px">${esc(q.q)}</h2>
       ${q.o.map((o, i) => `<div class="q-opt${i === q.a ? " ok" : ""}">${LETTERS[i]}) ${esc(o)}${i === q.a ? " ✓" : ""}</div>`).join("")}
       <p class="small muted" style="white-space:pre-line">${esc(q.e)}</p>
