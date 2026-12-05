@@ -24,7 +24,7 @@
   }
   const latestDay = () => Math.max(1, Math.min(currentDay(), DAYS.length));
 
-  let rows = [], roster = [], questions = [], advRows = [];
+  let rows = [], roster = [], questions = [], advRows = [], rejRows = [];
   let view = "students";
   let sort = { key: null, dir: 1 };
   let current = { cols: [], data: [] };
@@ -71,6 +71,7 @@
     const res = await Api.teacher(pin);
     rows = res.rows || [];
     advRows = res.advRows || [];
+    rejRows = res.rejRows || [];
     roster = res.roster || [];
     questions = res.questions || [];
   }
@@ -229,6 +230,24 @@
           { k: "day", t: "Day", n: 1 }, { k: "topic", t: "Topic", wrap: 1 }, { k: "score", t: "Score", n: 1, f: (v, r) => r.score + "/" + r.total },
           { k: "pct", t: "%", n: 1, html: (r) => pill(r.pct) }, { k: "timeSec", t: "Time", n: 1, f: fmtTime },
           { k: "attempts", t: "Attempts", n: 1 }, { k: "updated", t: "Last attempt", f: fmtDT },
+        ],
+        data,
+      };
+    }
+    if (view === "rejected") {
+      const s = $("#fSection").value, q = $("#fSearch").value.trim().toUpperCase();
+      const data = rejRows.filter((r) => (!s || r.section === s) && (!d || r.day === d) &&
+        (!q || r.admission.includes(q) || (r.name || "").toUpperCase().includes(q) || r.device.toUpperCase().includes(q)))
+        .map((r) => Object.assign({}, r, { claimed: r.score == null ? "" : r.score + "/" + r.total, kindTxt: r.kind === "adv" ? "🚀 Adv" : "Main" }));
+      if (!sort.key) data.sort((a, b) => b.time - a.time);
+      return {
+        note: "Start/submit attempts the server blocked (no or expired token, too fast, too many starts, mismatched day). Max 20 logged per admission no. per hour. Newest first; the Rejected tab in the Sheet has them all.",
+        cols: [
+          { k: "time", t: "Time", f: fmtDT }, { k: "name", t: "Name", title: 1, html: nameCell }, { k: "admission", t: "Adm. No." },
+          { k: "section", t: "Section" }, { k: "day", t: "Day", n: 1 }, { k: "kindTxt", t: "Kind" }, { k: "action", t: "Step" },
+          { k: "reason", t: "Reason", wrap: 1 }, { k: "claimed", t: "Claimed score" },
+          { k: "timeSec", t: "Claimed time", n: 1, f: (v) => (v == null ? "" : fmtTime(v)) },
+          { k: "serverSec", t: "Real time", n: 1, f: (v) => (v == null ? "" : fmtTime(v)) }, { k: "device", t: "Device" },
         ],
         data,
       };
