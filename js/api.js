@@ -97,6 +97,7 @@ const DemoBackend = (() => {
       return {
         rows: rows.map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "" })),
         advRows: load(AKEY).map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "" })),
+        rejRows: [],
         roster: Object.keys(NAMES).map((a) => ({ admission: a, name: NAMES[a] })),
         questions: Object.values(load(QKEY)),
       };
@@ -121,7 +122,7 @@ const Api = (() => {
   return {
     demo,
     lookup: (admission) => post({ action: "lookup", admission }),
-    start: (admission, day, kind) => post({ action: "start", admission, day, kind: kind || "main" }),
+    start: (admission, day, kind, device) => post({ action: "start", admission, day, kind: kind || "main", device: device || "" }),
     submit: (r) => post(Object.assign({ action: "submit" }, r)),
     summary: (admission, day) => post({ action: "summary", admission, day, top: CONFIG.LEADERBOARD_SIZE }),
     teacher: (pin) => post({ action: "teacher", pin }),
