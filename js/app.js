@@ -566,7 +566,7 @@
     store.del(QKEY);
     quiz = { admission: user.admission, day, kind, items: buildItems(day, kind), idx: 0, score: 0, time: 0, answers: [], answered: -1, qStart: Date.now(), timer: null, token: null };
     const q0 = quiz;
-    Api.start(user.admission, day, kind).then((r) => { q0.token = r.token; saveQuiz(); }).catch((e) => { if (/too many/i.test(e.message) && typeof toast === "function") toast(e.message); });
+    Api.start(user.admission, day, kind, deviceId).then((r) => { q0.token = r.token; saveQuiz(); }).catch((e) => { if (/too many/i.test(e.message) && typeof toast === "function") toast(e.message); });
     enterQuiz();
   }
 
