@@ -2,7 +2,7 @@
 // Strategy: network first (so updates show up), fall back to the cached copy
 // if the network is slow (>3 s) or offline. Score saving (Google Apps Script)
 // is never cached.
-const CACHE = "ailms-v5";
+const CACHE = "ailms-v6";
 const SHELL = [
   "./", "index.html", "teacher.html", "css/style.css",
   "js/config.js", "js/api.js", "js/app.js", "js/teacher.js",
