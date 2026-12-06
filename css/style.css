@@ -480,3 +480,22 @@ body.teacher main.t-main { max-width: 1100px; }
   background: linear-gradient(135deg, var(--primary-soft), var(--surface-2)); border: 1px solid var(--primary); }
 .adv-card .adv-title { font-weight: 700; font-size: 1.02rem; margin-bottom: 4px; color: var(--primary); }
 .adv-btn { border-color: var(--primary); color: var(--primary); }
+
+/* ---------- reminders card ---------- */
+.remind-card { position: relative; margin: 12px 0 4px; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.remind-card .r-title { font-weight: 700; margin-bottom: 2px; padding-right: 28px; }
+.remind-card .r-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.remind-card .r-x { position: absolute; top: 8px; right: 8px; border: 0; background: none; color: var(--muted); font-size: 1rem; padding: 6px; cursor: pointer; }
+
+/* ---------- teacher: share list ---------- */
+.ms { position: relative; }
+.ms > button { min-width: 150px; text-align: left; }
+.ms-panel { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 240px; max-height: 320px; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 6px; }
+.ms-panel label { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; font-size: .88rem; cursor: pointer; }
+.ms-panel label:hover { background: var(--surface-2); }
+.ms-panel .ms-all { border-bottom: 1px solid var(--line); margin-bottom: 4px; font-weight: 600; }
+.share-box { margin: 10px 0 14px; padding: 12px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.share-box .sb-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.share-box textarea { width: 100%; min-height: 160px; margin-top: 10px; font: inherit; font-size: .85rem; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); }
+.btn.wa { background: #1fa855; color: #fff; border-color: #1fa855; }
+.push-strip { font-size: .85rem; margin: 6px 0 10px; }
