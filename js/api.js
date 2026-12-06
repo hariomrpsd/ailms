@@ -102,6 +102,8 @@ const DemoBackend = (() => {
         questions: Object.values(load(QKEY)),
       };
     }
+    if (p.action === "subscribe") return { ok: true };
+    if (p.action === "remindNow") return { sent: 0, skipped: "demo mode" };
     throw new Error("Unknown action");
   }
   return { handle };
@@ -126,5 +128,7 @@ const Api = (() => {
     submit: (r) => post(Object.assign({ action: "submit" }, r)),
     summary: (admission, day) => post({ action: "summary", admission, day, top: CONFIG.LEADERBOARD_SIZE }),
     teacher: (pin) => post({ action: "teacher", pin }),
+    subscribe: (r) => post(Object.assign({ action: "subscribe" }, r)),
+    remindNow: (pin, slot) => post({ action: "remindNow", pin, slot }),
   };
 })();
