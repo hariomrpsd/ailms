@@ -56,6 +56,7 @@
         <button class="chip" data-view="advanced" type="button">🚀 Advanced</button>
         <button class="chip" data-view="devices" type="button">📱 Shared devices</button>
         <button class="chip" data-view="rejected" type="button">🚫 Rejected</button>
+        <button class="chip" data-view="guests" type="button">👤 Guests</button>
       </div>
 
       <div class="t-toolbar">
@@ -65,6 +66,25 @@
         <div class="t-actions">
           <button class="btn sm" id="refreshBtn" type="button">↻ Refresh</button>
           <button class="btn sm primary" id="csvBtn" type="button">⬇ CSV</button>
+        </div>
+      </div>
+      <div id="ndTools" class="hidden">
+        <div class="t-toolbar">
+          <div class="ms" id="msSec"></div>
+          <div class="ms" id="msDay"></div>
+          <select id="ndMode" aria-label="List style">
+            <option value="byday">Group by day</option>
+            <option value="bystudent">One line per student (missed days)</option>
+          </select>
+        </div>
+        <div class="share-box">
+          <div class="sb-row">
+            <strong id="shareCount"></strong>
+            <button class="btn sm" id="copyBtn" type="button">📋 Copy list</button>
+            <button class="btn sm wa" id="waBtn" type="button">🟢 Share to WhatsApp</button>
+          </div>
+          <textarea id="shareText" aria-label="Message to share" spellcheck="false"></textarea>
+          <div class="push-strip muted" id="pushStrip"></div>
         </div>
       </div>
       <p class="small muted" id="viewNote"></p>
