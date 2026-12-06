@@ -270,6 +270,109 @@
     else document.documentElement.setAttribute("data-theme", t);
   }
 
+  // ================= reminders =================
+  const REMIND_TXT = [
+    ["👋 AI Daily Practice", "Today's test is open — you can attempt it now!"],
+    ["⏳ AI Daily Practice", "Your friends are waiting for your attempt — finish today's test!"],
+    ["⏰ AI Daily Practice", "Don't miss today's test — time is ticking!"],
+  ];
+  const pushSupported = () => !!(CONFIG.FIREBASE && CONFIG.FIREBASE_VAPID_KEY && CONFIG.API_URL &&
+    "serviceWorker" in navigator && "PushManager" in window && "Notification" in window);
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+  function icsFile() {
+    const p2 = (n) => String(n).padStart(2, "0");
+    const ymd = (d) => d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate());
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const first = dateOfDay(1) > today ? dateOfDay(1) : today;
+    const last = dateOfDay(TOTAL_DAYS);
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+    const url = location.href.split(/[?#]/)[0].replace(/[^/]*$/, "");
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AI Daily Practice//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+      "BEGIN:VTIMEZONE", "TZID:Asia/Kolkata", "BEGIN:STANDARD", "DTSTART:19700101T000000", "TZOFFSETFROM:+0530", "TZOFFSETTO:+0530", "TZNAME:IST", "END:STANDARD", "END:VTIMEZONE"];
+    (CONFIG.REMINDER_TIMES || ["06:00", "16:00", "20:00"]).forEach((t, i) => {
+      const [hh, mm] = t.split(":");
+      const txt = REMIND_TXT[i % REMIND_TXT.length];
+      lines.push("BEGIN:VEVENT", "UID:ailms-" + (i + 1) + "-" + user.admission + "@ailms", "DTSTAMP:" + stamp,
+        "DTSTART;TZID=Asia/Kolkata:" + ymd(first) + "T" + hh + mm + "00", "DURATION:PT10M",
+        "RRULE:FREQ=DAILY;UNTIL=" + ymd(last) + "T235959Z",
+        "SUMMARY:" + txt[0], "DESCRIPTION:" + txt[1] + "\\n" + url, "URL:" + url,
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + txt[1], "TRIGGER:PT0M", "END:VALARM", "END:VEVENT");
+    });
+    lines.push("END:VCALENDAR");
+    return lines.join("\r\n");
+  }
+  function addCalendar() {
+    const blob = new Blob([icsFile()], { type: "text/calendar" });
+    const a = h("a", { href: URL.createObjectURL(blob), download: "ai-practice-reminders.ics" });
+    document.body.append(a); a.click(); a.remove();
+    store.set("ailms_cal", Date.now());
+    toast("Open the downloaded file and tap Save / Add to calendar");
+    renderRemind();
+  }
+
+  function loadScript(src) {
+    return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Could not load " + src)); document.head.append(s); });
+  }
+  async function getPushToken() {
+    if (!window.firebase || !firebase.messaging) {
+      await loadScript("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
+      await loadScript("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js");
+    }
+    if (!firebase.apps.length) firebase.initializeApp(CONFIG.FIREBASE);
+    const reg = await navigator.serviceWorker.ready;
+    return firebase.messaging().getToken({ vapidKey: CONFIG.FIREBASE_VAPID_KEY, serviceWorkerRegistration: reg });
+  }
+  async function syncPush(force) {
+    const last = store.get("ailms_push", null);
+    if (!force && last && last.adm === user.admission && Date.now() - last.t < 3 * 864e5) return true;
+    const token = await getPushToken();
+    if (!token) throw new Error("No token");
+    await Api.subscribe({ admission: user.admission, section: user.section, token, device: deviceId });
+    store.set("ailms_push", { adm: user.admission, t: Date.now() });
+    return true;
+  }
+  async function enablePush(btn) {
+    if (isIOS() && !isStandalone()) {
+      toast("On iPhone: tap Share → Add to Home Screen, open the app from there, then turn on notifications.");
+      return;
+    }
+    btn.disabled = true; btn.textContent = "Turning on…";
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") { toast("Notifications are blocked. Allow them in your browser settings."); return; }
+      await syncPush(true);
+      toast("🔔 Reminders are on!");
+    } catch (e) {
+      toast("Couldn't turn on notifications. Check internet and try again.");
+    } finally { renderRemind(); }
+  }
+  function renderRemind() {
+    const c = $("#remindCard");
+    if (!c) return;
+    c.innerHTML = "";
+    if (currentDay() > TOTAL_DAYS || store.get("ailms_remind_hide", 0)) { c.classList.add("hidden"); return; }
+    const calDone = !!store.get("ailms_cal", 0);
+    const canPush = pushSupported();
+    const pushOn = canPush && Notification.permission === "granted" && store.get("ailms_push", null);
+    if (calDone && (pushOn || !canPush)) { c.classList.add("hidden"); return; }
+    c.classList.remove("hidden");
+    const times = (CONFIG.REMINDER_TIMES || []).map((t) => { const [hh, mm] = t.split(":").map(Number); return (hh % 12 || 12) + (mm ? ":" + String(mm).padStart(2, "0") : "") + (hh < 12 ? " am" : " pm"); }).join(", ");
+    add(c,
+      h("div", { class: "r-title", text: "🔔 Never miss a day" }),
+      h("div", { class: "small muted", text: "Get reminders at " + times + "." }),
+      h("div", { class: "r-btns" },
+        calDone ? null : h("button", { class: "btn sm", type: "button", text: "⏰ Add to calendar", onclick: addCalendar }),
+        canPush && !pushOn ? h("button", { class: "btn sm primary", type: "button", text: "🔔 Turn on notifications", onclick: (e) => enablePush(e.currentTarget) }) : null,
+        h("button", { class: "r-x", type: "button", "aria-label": "Hide", text: "✕", onclick: () => { store.set("ailms_remind_hide", Date.now()); c.classList.add("hidden"); } })));
+  }
+  function refreshPushQuietly() {
+    if (pushSupported() && Notification.permission === "granted" && user && user.admission) {
+      syncPush(false).catch(() => {});
+    }
+  }
+
   // ================= home =================
   function streak() {
     let t = latestUnlocked();
@@ -320,6 +423,7 @@
     // missed days
     const missed = [];
     for (let n = 1; n < latestUnlocked(); n++) if (!history[n]) missed.push(n);
+    renderRemind();
     $("#missedWrap").classList.toggle("hidden", !missed.length);
     $("#missedCount").textContent = missed.length;
     const mr = $("#missedRow");
@@ -881,6 +985,7 @@
     try { window.history.replaceState({ v: "base" }, "", TAB_VIEWS.includes(location.hash.slice(1)) ? location.hash : "#home"); } catch (e) {}
     route();
     checkUnfinishedQuiz();
+    setTimeout(refreshPushQuietly, 4000);
   }
   boot();
 })();
