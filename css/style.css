@@ -499,3 +499,16 @@ body.teacher main.t-main { max-width: 1100px; }
 .share-box textarea { width: 100%; min-height: 160px; margin-top: 10px; font: inherit; font-size: .85rem; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); }
 .btn.wa { background: #1fa855; color: #fff; border-color: #1fa855; }
 .push-strip { font-size: .85rem; margin: 6px 0 10px; }
+/* multi-select: keep the three controls on one line, plain checkboxes */
+#ndTools .t-toolbar { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; overflow-x: visible; }
+#ndTools .t-toolbar > * { flex: 0 1 auto; min-width: 0; }
+#ndTools .ms > button { min-width: 0; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ndTools #ndMode { width: auto; flex: 1 1 auto; min-width: 0; padding: 8px 10px; }
+.ms-panel label { white-space: nowrap; }
+.ms-panel input[type="checkbox"] { width: 16px; height: 16px; padding: 0; margin: 0; flex: none; grid-column: auto; border-radius: 4px; accent-color: var(--primary); }
+@media (max-width: 599px) {
+  #ndTools .ms > button { max-width: 120px; }
+  .ms-panel { min-width: 220px; max-width: calc(100vw - 32px); }
+  #msDay .ms-panel { left: auto; right: 0; }
+}
+#pushStrip select { width: auto; display: inline-block; padding: 6px 10px; font-size: .85rem; margin: 4px 0; }
