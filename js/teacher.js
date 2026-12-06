@@ -107,7 +107,7 @@
     const sel = ndSel[key];
     const txt = () => {
       const n = sel.size;
-      return label + ": " + (n === options.length ? "All" : n === 0 ? "None" : options.filter((o) => sel.has(o.v)).map((o) => o.short || o.t).slice(0, 3).join(", ") + (n > 3 ? " +" + (n - 3) : "")) + " ▾";
+      return label + " " + (n === options.length ? "All" : n === 0 ? "None" : options.filter((o) => sel.has(o.v)).map((o) => o.short || o.t).slice(0, 3).join(", ") + (n > 3 ? " +" + (n - 3) : "")) + " ▾";
     };
     el.innerHTML = "";
     const btn = document.createElement("button");
@@ -139,8 +139,8 @@
     if (!ndSel.day) ndSel.day = new Set([latestDay()]);
     const secOpts = CONFIG.SECTIONS.map((s) => ({ v: s, t: "Section " + s, short: s })).concat([{ v: "?", t: "Section not known (never attempted)", short: "Unknown" }]);
     const dayOpts = DAYS.filter((d) => d.day <= Math.max(1, latestDay())).map((d) => ({ v: d.day, t: "Day " + d.day + " – " + d.topic, short: "D" + d.day }));
-    multiSelect($("#msSec"), "Sections", secOpts, "sec", render);
-    multiSelect($("#msDay"), "Days", dayOpts, "day", render);
+    multiSelect($("#msSec"), "🏫", secOpts, "sec", render);
+    multiSelect($("#msDay"), "📅", dayOpts, "day", render);
     $("#ndMode").onchange = render;
     $("#copyBtn").onclick = async () => {
       const t = $("#shareText").value;
