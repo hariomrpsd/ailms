@@ -2,7 +2,7 @@
 // Strategy: network first (so updates show up), fall back to the cached copy
 // if the network is slow (>3 s) or offline. Score saving (Google Apps Script)
 // is never cached.
-const CACHE = "ailms-v6";
+const CACHE = "ailms-v7";
 const SHELL = [
   "./", "index.html", "teacher.html", "css/style.css",
   "js/config.js", "js/api.js", "js/app.js", "js/teacher.js",
@@ -44,4 +44,25 @@ self.addEventListener("fetch", (e) => {
     const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), 3000));
     return Promise.race([network.catch(() => cached), timeout]);
   })());
+});
+
+// ---------- reminder notifications (sent by Apps Script through Firebase) ----------
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { const j = e.data ? e.data.json() : {}; d = j.data || j.notification || j; } catch (err) {}
+  const title = d.title || "AI Daily Practice";
+  e.waitUntil(self.registration.showNotification(title, {
+    body: d.body || "Today's test is waiting for you!",
+    icon: "icons/icon-192.png", badge: "icons/icon-192.png",
+    tag: d.tag || "ailms", renotify: true,
+    data: { url: d.url || "./" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "./", self.location.href).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) if (c.url.startsWith(self.registration.scope) && "focus" in c) { c.navigate(url).catch(() => {}); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });
