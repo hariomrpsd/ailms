@@ -24,7 +24,7 @@
   }
   const latestDay = () => Math.max(1, Math.min(currentDay(), DAYS.length));
 
-  let rows = [], roster = [], questions = [], advRows = [], rejRows = [];
+  let rows = [], roster = [], questions = [], advRows = [], rejRows = [], push = { students: 0, bySection: {}, sections: {} };
   let view = "students";
   let sort = { key: null, dir: 1 };
   let current = { cols: [], data: [] };
@@ -72,6 +72,7 @@
     rows = res.rows || [];
     advRows = res.advRows || [];
     rejRows = res.rejRows || [];
+    push = res.push || push;
     roster = res.roster || [];
     questions = res.questions || [];
   }
@@ -100,14 +101,92 @@
     });
     $("#csvBtn").onclick = downloadCsv;
   }
+  // ---------- multi-select dropdowns (Not attempted view) ----------
+  const ndSel = { sec: null, day: null };
+  function multiSelect(el, label, options, key, onChange) {
+    const sel = ndSel[key];
+    const txt = () => {
+      const n = sel.size;
+      return label + ": " + (n === options.length ? "All" : n === 0 ? "None" : options.filter((o) => sel.has(o.v)).map((o) => o.short || o.t).slice(0, 3).join(", ") + (n > 3 ? " +" + (n - 3) : "")) + " ▾";
+    };
+    el.innerHTML = "";
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "btn sm"; btn.textContent = txt();
+    const panel = document.createElement("div");
+    panel.className = "ms-panel hidden";
+    const all = document.createElement("label");
+    all.className = "ms-all";
+    all.innerHTML = '<input type="checkbox"> Select all';
+    const allBox = all.querySelector("input");
+    allBox.checked = sel.size === options.length;
+    allBox.onchange = () => { sel.clear(); if (allBox.checked) options.forEach((o) => sel.add(o.v)); panel.querySelectorAll("input[data-v]").forEach((b) => (b.checked = allBox.checked)); btn.textContent = txt(); onChange(); };
+    panel.append(all);
+    options.forEach((o) => {
+      const l = document.createElement("label");
+      l.innerHTML = `<input type="checkbox" data-v="${esc(o.v)}"> ${esc(o.t)}`;
+      const b = l.querySelector("input");
+      b.checked = sel.has(o.v);
+      b.onchange = () => { b.checked ? sel.add(o.v) : sel.delete(o.v); allBox.checked = sel.size === options.length; btn.textContent = txt(); onChange(); };
+      panel.append(l);
+    });
+    btn.onclick = (e) => { e.stopPropagation(); document.querySelectorAll(".ms-panel").forEach((p) => p !== panel && p.classList.add("hidden")); panel.classList.toggle("hidden"); };
+    panel.onclick = (e) => e.stopPropagation();
+    el.append(btn, panel);
+  }
+  document.addEventListener("click", () => document.querySelectorAll(".ms-panel").forEach((p) => p.classList.add("hidden")));
+  function initNdTools() {
+    if (!ndSel.sec) ndSel.sec = new Set(CONFIG.SECTIONS.concat(["?"]));
+    if (!ndSel.day) ndSel.day = new Set([latestDay()]);
+    const secOpts = CONFIG.SECTIONS.map((s) => ({ v: s, t: "Section " + s, short: s })).concat([{ v: "?", t: "Section not known (never attempted)", short: "Unknown" }]);
+    const dayOpts = DAYS.filter((d) => d.day <= Math.max(1, latestDay())).map((d) => ({ v: d.day, t: "Day " + d.day + " – " + d.topic, short: "D" + d.day }));
+    multiSelect($("#msSec"), "Sections", secOpts, "sec", render);
+    multiSelect($("#msDay"), "Days", dayOpts, "day", render);
+    $("#ndMode").onchange = render;
+    $("#copyBtn").onclick = async () => {
+      const t = $("#shareText").value;
+      try { await navigator.clipboard.writeText(t); } catch (e) { $("#shareText").select(); document.execCommand("copy"); }
+      $("#copyBtn").textContent = "✓ Copied";
+      setTimeout(() => ($("#copyBtn").textContent = "📋 Copy list"), 1800);
+    };
+    $("#waBtn").onclick = () => window.open("https://wa.me/?text=" + encodeURIComponent($("#shareText").value), "_blank");
+  }
+  function siteUrl() { return location.href.split(/[?#]/)[0].replace(/teacher\.html$/, "").replace(/[^/]*$/, ""); }
+  function shareText(list, mode) {
+    const days = [...ndSel.day].sort((a, b) => a - b);
+    const bySec = {};
+    list.forEach((r) => (bySec[r.section || "?"] = bySec[r.section || "?"] || []).push(r));
+    const secs = Object.keys(bySec).sort((a, b) => (a === "?" ? 1 : b === "?" ? -1 : CONFIG.SECTIONS.indexOf(a) - CONFIG.SECTIONS.indexOf(b)));
+    const who = (r) => (r.name || "Adm.") + " (" + r.admission + ")";
+    const out = [];
+    secs.forEach((s) => {
+      const L = bySec[s];
+      out.push("📢 *AI Daily Practice – " + (s === "?" ? "Section not known" : "Section " + s) + "*");
+      if (mode === "bystudent") {
+        out.push("Not attempted (" + L.length + "):");
+        L.forEach((r, i) => out.push((i + 1) + ". " + who(r) + " – Day" + (r.missed.length > 1 ? "s " : " ") + r.missed.join(", ")));
+      } else {
+        days.forEach((d) => {
+          const M = L.filter((r) => r.missed.includes(d));
+          if (!M.length) return;
+          out.push("", "*Day " + d + "* (" + ((DAYS[d - 1] || {}).topic || "") + ") — not attempted (" + M.length + "):");
+          M.forEach((r, i) => out.push((i + 1) + ". " + who(r)));
+        });
+      }
+      out.push("", "Please attempt 👉 " + siteUrl(), "", "");
+    });
+    return out.join("\n").trim();
+  }
+
   function fillDays() {
     const sel = $("#fDay");
     const prev = sel.value;
-    const needsDay = view === "notdone";
-    sel.innerHTML = (needsDay ? "" : '<option value="">All days</option>') +
+    sel.innerHTML = '<option value="">All days</option>' +
       DAYS.map((d) => `<option value="${d.day}">Day ${d.day} – ${esc(d.topic)}</option>`).join("");
-    sel.value = needsDay ? (prev || String(latestDay())) : prev;
-    sel.classList.toggle("hidden", view === "days" || view === "sections");
+    sel.value = prev;
+    sel.classList.toggle("hidden", view === "days" || view === "sections" || view === "notdone");
+    $("#fSection").classList.toggle("hidden", view === "notdone");
+    $("#ndTools").classList.toggle("hidden", view !== "notdone");
+    if (view === "notdone") initNdTools();
   }
 
   function filtered(useDay) {
@@ -147,21 +226,69 @@
       };
     }
     if (view === "notdone") {
-      const day = d || latestDay();
-      const doneSet = new Set(rows.filter((r) => r.day === day).map((r) => r.admission));
-      const lastSec = {};
+      const days = [...(ndSel.day || [])].sort((x, y) => x - y);
+      const secSel = ndSel.sec || new Set();
+      const done = {};
+      rows.forEach((r) => (done[r.admission + "|" + r.day] = 1));
+      const lastSec = Object.assign({}, push.sections || {});
       rows.slice().sort((a, b) => a.updated - b.updated).forEach((r) => (lastSec[r.admission] = r.section));
-      const s = $("#fSection").value, q = $("#fSearch").value.trim().toUpperCase();
-      const data = roster.filter((st) => !doneSet.has(st.admission))
-        .map((st) => ({ admission: st.admission, name: st.name, section: lastSec[st.admission] || "", days: rows.filter((r) => r.admission === st.admission).length }))
-        .filter((r) => (!s || r.section === s) && (!q || r.admission.includes(q) || r.name.toUpperCase().includes(q)))
+      const q = $("#fSearch").value.trim().toUpperCase();
+      const mode = $("#ndMode").value;
+      const data = roster.map((st) => {
+          const missed = days.filter((d) => !done[st.admission + "|" + d]);
+          return { admission: st.admission, name: st.name, section: lastSec[st.admission] || "", missed, missedTxt: missed.join(", "), count: missed.length };
+        })
+        .filter((r) => r.count && secSel.has(r.section || "?") && (!q || r.admission.includes(q) || r.name.toUpperCase().includes(q)))
         .sort((a, b) => (a.section || "ZZ").localeCompare(b.section || "ZZ") || a.name.localeCompare(b.name));
+      $("#shareText").value = data.length ? shareText(data, mode) : "Everyone in the selected sections has attempted these days 🎉";
+      $("#shareCount").textContent = data.length + " student" + (data.length === 1 ? "" : "s");
+      const ps = push.bySection || {};
+      $("#pushStrip").innerHTML = "🔔 " + (push.students || 0) + " students have notifications on" +
+        (push.students ? " · " + Object.keys(ps).sort().map((s) => esc(s === "?" ? "unknown" : s) + ": " + ps[s]).join(", ") : "") +
+        ' · <select id="slotSel" aria-label="Reminder"><option value="1">👋 Morning text</option><option value="2">⏳ Afternoon text</option><option value="3" selected>⏰ Evening text</option></select> <button class="btn sm" id="remindBtn" type="button">Send reminder now</button>';
+      $("#remindBtn").onclick = async () => {
+        const b = $("#remindBtn");
+        if (!confirm("Send a push reminder now to every student with notifications on who hasn't attempted today?")) return;
+        b.disabled = true; b.textContent = "Sending…";
+        try { const r = await Api.remindNow(ss.get("ailms_pin"), Number($("#slotSel").value)); alert("Sent to " + (r.sent || 0) + " phone(s)." + (r.skipped ? " (" + r.skipped + ")" : "")); }
+        catch (e) { alert("Could not send: " + e.message); }
+        b.disabled = false; b.textContent = "Send reminder now";
+      };
       return {
-        note: data.length + " of " + roster.length + " listed students have no score for Day " + day + ". Section = the section they last chose (– = never attempted any day" + (s ? ", so they are hidden when a section is selected" : "") + ").",
+        note: data.length + " of " + roster.length + " students have not attempted " + (days.length === 1 ? "Day " + days[0] : "at least one of Days " + days.join(", ")) +
+          ". Section = the section they last chose (or set when turning on notifications). Copy or share the list above; you pick the WhatsApp group.",
         click: (r) => showStudent(r.admission),
         cols: [
           { k: "name", t: "Name", title: 1, html: nameCell }, { k: "admission", t: "Adm. No." },
-          { k: "section", t: "Last section", f: (v) => v || "–" }, { k: "days", t: "Days done (all)", n: 1 },
+          { k: "section", t: "Section", f: (v) => v || "–" }, { k: "missedTxt", t: mode === "bystudent" || days.length > 1 ? "Missed days" : "Day", wrap: 1 },
+          { k: "count", t: "Missed", n: 1 },
+        ],
+        data,
+      };
+    }
+    if (view === "guests") {
+      const s = $("#fSection").value, q = $("#fSearch").value.trim().toUpperCase();
+      const all = rows.map((r) => Object.assign({ kind: "Main" }, r)).concat(advRows.map((r) => Object.assign({}, r, { kind: "Adv" })))
+        .filter((r) => !r.name && (!s || r.section === s) && (!d || r.day === d) && (!q || r.admission.includes(q)));
+      const m = {};
+      all.forEach((r) => {
+        const g = m[r.admission] || (m[r.admission] = { admission: r.admission, section: r.section, days: {}, score: 0, total: 0, attempts: 0, updated: 0, devices: {} });
+        if (r.kind === "Main") { g.days[r.day] = 1; g.score += r.score; g.total += r.total; }
+        g.attempts += r.attempts || 1;
+        if (r.device) g.devices[r.device] = 1;
+        if (r.updated >= g.updated) { g.updated = r.updated; g.section = r.section; }
+      });
+      const data = Object.values(m).map((g) => ({ admission: g.admission, section: g.section, dayList: Object.keys(g.days).map(Number).sort((a, b) => a - b).join(", "),
+        days: Object.keys(g.days).length, score: g.score, total: g.total, pct: pct(g.score, g.total), attempts: g.attempts, device: Object.keys(g.devices).join(", "), updated: g.updated }));
+      if (!sort.key) data.sort((a, b) => b.updated - a.updated);
+      return {
+        note: data.length + " admission number(s) that are not in the Class 10 roster attempted the quiz (typos, other classes or made-up numbers). Their scores still appear in leaderboards. Tap one to see their days.",
+        click: (r) => showStudent(r.admission),
+        cols: [
+          { k: "admission", t: "Adm. No.", title: 1 }, { k: "section", t: "Section chosen" }, { k: "days", t: "Days done", n: 1 },
+          { k: "dayList", t: "Days", wrap: 1 }, { k: "score", t: "Score", n: 1, f: (v, r) => r.score + "/" + r.total },
+          { k: "pct", t: "%", n: 1, html: (r) => pill(r.pct) }, { k: "attempts", t: "Attempts", n: 1 },
+          { k: "device", t: "Device" }, { k: "updated", t: "Last active", f: fmtDT },
         ],
         data,
       };
