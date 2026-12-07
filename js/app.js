@@ -289,7 +289,7 @@
         h("div", { class: "welcome-avatar", text: initials(user.name, user.admission) }),
         h("h2", { text: (user.name || "Guest student") + (user.guest && user.name ? " (Guest)" : "") }),
         h("div", { class: "muted small", text: "Admission no. " + user.admission + " · Class 10 " + user.section }),
-        user.guest ? h("div", { class: "small muted", style: "margin-top:6px", text: user.guestApproved ? "✓ Your name is approved and shows on leaderboards." : "Your name shows only to you until your teacher approves it." }) : null,
+        user.guest ? h("div", { class: "small muted", style: "margin-top:6px", text: (user.guestApproved ? "✓ Your name is approved and shows on leaderboards." : "Your name shows only to you until your teacher approves it.") + (user.guestVerified ? " ☑ Admission no. verified by your teacher." : "") }) : null,
         user.guest ? h("button", { class: "btn sm", type: "button", style: "margin-top:8px", text: "✏️ Change my name", onclick: () => { closeSheet(true); askGuestName(true); } }) : null),
       h("div", { class: "setting-row" }, h("div", null, h("strong", { text: "Theme" })), themeSeg),
       h("div", { class: "setting-row" }, h("div", null, h("strong", { text: "Vibration" }), h("div", { class: "small muted", text: "On wrong answers & last 5 seconds" })), vib),
@@ -729,7 +729,7 @@
       advHistory = {};
       (s.advHistory || []).forEach((r) => (advHistory[r.day] = r));
       if (s.name && s.name !== user.name && !store.get("ailms_gname_pending", null)) user.name = s.name;
-      if (s.guest !== undefined) { user.guest = !!s.guest; user.guestApproved = !!s.guestApproved; }
+      if (s.guest !== undefined) { user.guest = !!s.guest; user.guestApproved = !!s.guestApproved; user.guestVerified = !!s.guestVerified; }
       store.set("ailms_user", user);
       if (s.guest && !user.name) askGuestName(false);
       saveCache();
