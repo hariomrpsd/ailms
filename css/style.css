@@ -723,3 +723,65 @@ body.rc-open { overflow: hidden; }
 @media print {
   html, html[data-theme] { --bg: #fff !important; --surface: #fff !important; --surface-2: #f3f3f3 !important; --text: #111 !important; --muted: #555 !important; --line: #ccc !important; }
 }
+
+/* ---------- PYQ practice quiz & mock paper ---------- */
+.pyq-modes { display: flex; gap: 8px; margin: 4px 0 10px; overflow-x: auto; scrollbar-width: none; }
+.qz-setup { padding: 16px; margin-bottom: 12px; display: grid; gap: 10px; }
+.qz-h { margin: 0; font-size: 1.1rem; }
+.qz-setup p { margin: 0; }
+.qz-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.qz-lbl { font-weight: 600; font-size: .9rem; margin-right: 4px; }
+.qz-start { justify-self: start; }
+.qz-hist { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.qz-hist b { margin-left: auto; }
+.qz-top { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+.qz-top .btn { margin-left: auto; }
+.qz-prog { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-bottom: 10px; }
+.qz-prog i { display: block; height: 100%; background: var(--primary); border-radius: 99px; transition: width .3s; }
+.qz-opts { display: grid; gap: 8px; margin: 12px 0 4px; }
+.qz-opt { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; line-height: 1.4; cursor: pointer; }
+.qz-opt:not(:disabled):hover { border-color: var(--primary); }
+.qz-opt:disabled { cursor: default; }
+.qz-l { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: .85rem; background: var(--surface-2); }
+.qz-opt.ok { border-color: var(--good, #1baf7a); background: color-mix(in srgb, var(--good, #1baf7a) 14%, var(--surface)); }
+.qz-opt.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
+.qz-write { width: 100%; margin: 12px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; box-sizing: border-box; }
+.qz-fb { margin: 10px 0 0; font-weight: 700; }
+.qz-fb.good { color: var(--good, #1baf7a); } .qz-fb.bad { color: var(--bad); }
+.qz-next { margin-top: 12px; }
+.qz-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.qz-done { padding: 20px 16px; text-align: center; margin-bottom: 12px; }
+.qz-done .qz-actions { justify-content: center; }
+.qz-big { font-size: 2.6rem; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.pyq-modes .chip { flex: 1 1 auto; }
+.mk-grid label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; font-weight: 600; }
+.mk-grid .mk-wide { grid-column: 1 / -1; }
+.mk-grid input { min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-weight: 400; }
+.mk-total { margin-left: auto; }
+.mk-paper { padding: 20px 18px; margin-bottom: 12px; line-height: 1.5; }
+.mk-head { text-align: center; border-bottom: 2px solid var(--line); padding-bottom: 10px; margin-bottom: 10px; }
+.mk-school { font-weight: 700; font-size: 1.05rem; }
+.mk-title { font-weight: 700; font-size: 1.05rem; }
+.mk-meta { display: flex; justify-content: space-between; margin-top: 6px; font-weight: 600; font-size: .9rem; }
+.mk-ins { font-size: .88rem; } .mk-ins ol { margin: 4px 0 0; padding-left: 1.4em; }
+.mk-part { font-size: 1rem; margin: 18px 0 4px; text-align: center; } .mk-part span { font-weight: 500; }
+.mk-sec { font-size: .92rem; margin: 12px 0 6px; text-decoration: underline; }
+.mk-q { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; break-inside: avoid; }
+.mk-n { flex: none; font-weight: 700; min-width: 1.8em; }
+.mk-body { flex: 1; min-width: 0; } .mk-body .pyq-opts { margin: 4px 0 0; }
+.mk-m { flex: none; font-weight: 700; font-size: .85rem; }
+.mk-m::before { content: "["; } .mk-m::after { content: "]"; }
+.mk-swap { flex: none; padding: 2px 8px; }
+.mk-end { text-align: center; margin-top: 14px; font-size: .85rem; }
+.mk-ktable { width: 100%; border-collapse: collapse; font-size: .88rem; margin-top: 8px; }
+.mk-ktable td, .mk-ktable th { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.mk-ktable td:first-child { width: 2.5em; font-weight: 700; }
+@media print {
+  body.pyq-mock .pyq-tools, body.pyq-mock .pyq-modes, body.pyq-mock #printTitle { display: none !important; }
+  .mk-paper { box-shadow: none; border: 0; padding: 0; color: #000; background: #fff; }
+  .mk-paper * { color: #000 !important; }
+  .mk-head, .mk-ktable td, .mk-ktable th { border-color: #999 !important; }
+  .mk-key { break-before: page; }
+  .pyq-main { padding: 0; max-width: none; }
+}
