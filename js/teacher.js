@@ -626,12 +626,19 @@
       ${rs.map((r) => `<div class="sd-row"><span>Day ${r.day} <span class="muted">${esc((DAYS[r.day - 1] || {}).topic || "")}</span></span><span>${r.score}/${r.total} ${pill(pct(r.score, r.total))}</span><span>${fmtTime(r.timeSec)}</span><span>${r.attempts || 1}</span></div>`).join("") || '<p class="muted">No attempts yet.</p>'}
       ${missed.length ? `<p class="small" style="margin-top:12px"><strong>Not attempted:</strong> Day ${missed.join(", ")}</p>` : ""}
       <div class="sd-btns">
+        <button class="btn primary" type="button" id="reportBtn">📄 Report card</button>
         <button class="btn" type="button" id="histBtn">📜 Attempt history</button>
         <button class="btn" type="button" id="blockBtn">🚫 Blocked history${rej ? " (" + rej + ")" : ""}</button>
       </div>
       <div id="histBox"></div>
       <button class="btn block" type="button" style="margin-top:14px" id="closeSheetBtn">Close</button>`);
     $("#closeSheetBtn").onclick = closeSheet;
+    $("#reportBtn").onclick = () => {
+      const sec = tot ? tot.section : "", secAvg = {};
+      for (let d = 1; d <= latestDay(); d++) { const l = rows.filter((r) => r.day === d && r.section === sec); const s = l.reduce((a, r) => a + r.score, 0), t2 = l.reduce((a, r) => a + r.total, 0); if (t2) secAvg[d] = pct(s, t2); }
+      closeSheet();
+      Report.open({ name, admission: adm, section: sec, history: rs, days: DAYS, upTo: latestDay(), rank, rankOf: all.length, secAvg: sec ? secAvg : null, forTeacher: true });
+    };
     if (rs.length > 1) {
       const sec = tot.section;
       const secAvg = (d) => { const l = rows.filter((r) => r.day === d && r.section === sec); const s = l.reduce((a, r) => a + r.score, 0), t2 = l.reduce((a, r) => a + r.total, 0); return t2 ? pct(s, t2) : null; };
