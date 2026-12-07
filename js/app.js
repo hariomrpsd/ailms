@@ -293,6 +293,7 @@
         user.guest ? h("button", { class: "btn sm", type: "button", style: "margin-top:8px", text: "✏️ Change my name", onclick: () => { closeSheet(true); askGuestName(true); } }) : null),
       h("div", { class: "setting-row" }, h("div", null, h("strong", { text: "Theme" })), themeSeg),
       h("div", { class: "setting-row" }, h("div", null, h("strong", { text: "Vibration" }), h("div", { class: "small muted", text: "On wrong answers & last 5 seconds" })), vib),
+      h("button", { class: "btn block primary", type: "button", style: "margin-top:14px", text: "📄 My report card", onclick: () => { closeSheet(true); openReport(); } }),
       deferredInstall ? h("button", { class: "btn block", type: "button", style: "margin-top:14px", text: "📲 Install app", onclick: () => { closeSheet(); promptInstall(); } }) : null,
       h("button", { class: "btn block", type: "button", style: "margin-top:14px", text: "Change section", onclick: () => { closeSheet(true); showLogin(user.admission); $("#stepAdm").requestSubmit(); } }),
       h("button", { class: "btn block", type: "button", style: "margin-top:10px", text: "Switch student", onclick: () => {
@@ -560,6 +561,12 @@
     const key = "ailms_badges_" + user.admission, seen = store.get(key, []), now = earnedBadges();
     store.set(key, now);
     return BADGES.filter((b) => now.includes(b[0]) && !seen.includes(b[0]));
+  }
+  // Printable progress report built from this phone's history (Report in js/report.js).
+  function openReport() {
+    const cum = summaries[latestUnlocked()] && summaries[latestUnlocked()].cumulative.me;
+    Report.open({ name: user.name || "Guest student", admission: user.admission, section: user.section, history: Object.values(history),
+      days: DAYS, upTo: Math.max(0, Math.min(latestUnlocked(), TOTAL_DAYS)), rank: cum ? cum.rank : null });
   }
   function missedDays() {
     const m = [];
