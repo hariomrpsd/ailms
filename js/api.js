@@ -126,7 +126,7 @@ const DemoBackend = (() => {
       tMe(p);
       const G = loadG(), a = String(p.admission).toUpperCase();
       if (!G[a]) throw new Error("No guest name for " + a);
-      if (p.remove) delete G[a]; else G[a].approved = !!p.approve;
+      if (p.remove) delete G[a]; else if (p.verify !== undefined) G[a].verified = !!p.verify; else G[a].approved = !!p.approve;
       save(GKEY, G);
       return { ok: true };
     }
@@ -211,7 +211,7 @@ const DemoBackend = (() => {
         [...new Set(l.map((r) => r.section))].forEach((s) => { const ls = l.filter((r) => r.section === s); sec[s] = { pct: sum(ls), n: ls.length }; });
         dayAvg[d] = { pct: sum(l), n: l.length, sec };
       });
-      return Object.assign(res, { dayAvg, name: NAMES[adm] || (G[adm] ? G[adm].name : ""), guest: !NAMES[adm], guestApproved: !!(G[adm] && G[adm].approved),
+      return Object.assign(res, { dayAvg, name: NAMES[adm] || (G[adm] ? G[adm].name : ""), guest: !NAMES[adm], guestApproved: !!(G[adm] && G[adm].approved), guestVerified: !!(G[adm] && G[adm].verified),
         advHistory: load(AKEY).filter((r) => r.admission === adm) });
     }
     if (p.action === "teacher") {
@@ -229,13 +229,14 @@ const DemoBackend = (() => {
         rejRows: [],
         roster: Object.keys(NAMES).filter((a) => me.all || me.sections.includes(known[a])).map((a) => ({ admission: a, name: NAMES[a], school: sch(a) })),
         questions: Object.values(load(QKEY)),
-        guests: Object.entries(loadG()).map(([a, g]) => ({ admission: a, name: g.name, approved: g.approved })),
+        guests: Object.entries(loadG()).map(([a, g]) => ({ admission: a, name: g.name, approved: g.approved, verified: !!g.verified })),
       };
     }
-    if (p.action === "pyq") return { rows: [ // demo: three questions; the real list is in the PYQ tab of the sheet
+    if (p.action === "pyq") return { rows: [ // demo: four questions; the real list is in the PYQ tab of the sheet
       { id: "S2025-2i", year: "2025-26", kind: "Sample paper", paper: "CBSE Sample Paper 2025-26", n: "2(i)", unit: "Project Cycle & Ethics", type: "Fill in the blank", marks: 1, q: "With respect to the type of data fed into the AI model, AI models can be broadly classified into ____ domains.", o: [], a: "Three", src: "CBSE marking scheme", pdf: "https://cbseacademic.nic.in/web_material/Curriculum26/SQP_MS_X/417_AI_SQP.pdf" },
       { id: "B2024-3v", year: "2024", kind: "Board exam", paper: "CBSE Board Exam 2024", n: "3(v)", unit: "Evaluating Models", type: "MCQ", marks: 1, q: "In spam email detection, which of the following will be considered a \"False Negative\"?", o: ["When a legitimate email is accurately identified as not spam.", "When a spam email is mistakenly identified as legitimate.", "When an email is accurately recognised as spam.", "When an email is inaccurately labelled as important."], a: "B", src: "Written by the app (no official key)", pdf: "https://www.cbse.gov.in/cbsenew/question-paper/2024/X/Artificial_Intelligence.zip" },
       { id: "B2022-12", year: "2022", kind: "Board exam", paper: "CBSE Board Exam 2022 (Term 2)", n: "12", unit: "Evaluating Models", type: "Short answer", marks: 1, q: "What is F1 score?", o: [], a: "F1 score is the balance between Precision and Recall: F1 = 2 × Precision × Recall / (Precision + Recall).", src: "Written by the app (no official key)", pdf: "https://www.cbse.gov.in/cbsenew/question-paper/2022/X/Artificial_Intelligence.zip" },
+      { id: "S2025-1i", year: "2025-26", kind: "Sample paper", paper: "CBSE Sample Paper 2025-26", n: "1(i)", unit: "ES: Communication Skills", type: "MCQ", marks: 1, q: "Which type of non-verbal communication is shown by actions like raising a hand to greet or pointing a finger at someone?", o: ["Facial Expression", "Posture", "Gesture", "Eye Contact"], a: "c", src: "CBSE marking scheme", pdf: "https://cbseacademic.nic.in/web_material/Curriculum26/SQP_MS_X/417_AI_SQP.pdf" },
     ] };
     if (p.action === "subscribe") return { ok: true };
     if (p.action === "remindNow") { if (!tMe(p).all) throw new Error("Only the HOD can send reminders"); return { sent: 0, skipped: "demo mode" }; }
@@ -270,6 +271,7 @@ const Api = (() => {
     live: (section) => post({ action: "live", section: section || "" }),
     setGuestName: (admission, name, device) => post({ action: "setGuestName", admission, name, device: device || "" }),
     approveGuest: (auth, admission, approve, remove) => post({ action: "approveGuest", auth, admission, approve: !!approve, remove: !!remove }),
+    verifyGuest: (auth, admission, verify) => post({ action: "approveGuest", auth, admission, verify: !!verify }),
     submit: (r) => post(Object.assign({ action: "submit" }, r)),
     summary: (admission, day, section) => post({ action: "summary", admission, day, section: section || "", top: CONFIG.LEADERBOARD_SIZE }),
     teacher: (auth) => post({ action: "teacher", auth }),
