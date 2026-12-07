@@ -27,6 +27,7 @@
   let guests = [], live = null, liveTimer = null, me = null, waLinks = {};
   const mySecs = () => (me && !me.all && me.sections && me.sections.length ? me.sections : CONFIG.SECTIONS);
   const auth = () => (me ? me.auth : "");
+  const canRemind = () => !!(me && me.all && me.role !== "Teacher"); // HOD, Wing Head, Admin
   let rows = [], roster = [], questions = [], advRows = [], rejRows = [], push = { students: 0, bySection: {}, sections: {} };
   let view = "students";
   let sort = { key: null, dir: 1 };
@@ -48,7 +49,7 @@
   }
   $("#sheetBackdrop").onclick = closeSheet;
 
-  // ---------- login (Emp ID + password) ----------
+  // ---------- login (Username / mobile number + password) ----------
   $("#pinForm").onsubmit = async (e) => {
     e.preventDefault();
     $("#pinErr").textContent = "";
@@ -72,7 +73,9 @@
     $("#pinScreen").classList.add("hidden");
     $("#dash").classList.remove("hidden");
     $("#logoutBtn").classList.remove("hidden");
-    $("#meBar").innerHTML = `👤 <b>${esc(me.name || me.id || "")}</b> <span class="pill ${me.all ? "hi" : "mid"}">${esc(me.all ? "HOD · all sections" : "Teacher")}</span>` +
+    const scope = { Admin: "Admin · everything", "Wing Head": "Wing Head · whole school", HOD: "HOD · " + ((me.subjects || []).join(", ") || "AI-417") + " · all sections" }[me.role]
+      || (me.all ? "Teacher · all sections" : "Teacher");
+    $("#meBar").innerHTML = `👤 <b>${esc(me.name || me.id || "")}</b> <span class="pill ${me.all ? "hi" : "mid"}">${esc(scope)}</span>` +
       (me.all ? "" : ` <span class="small muted">Sections: ${esc(mySecs().join(", "))}</span>`);
     initFilters();
     render();
@@ -349,8 +352,8 @@
       const ps = push.bySection || {};
       $("#pushStrip").innerHTML = "🔔 " + (push.students || 0) + " students have notifications on" +
         (push.students ? " · " + Object.keys(ps).sort().map((s) => esc(s === "?" ? "unknown" : s) + ": " + ps[s]).join(", ") : "") +
-        (me && me.all ? '' : '<!--hod-->') + ' · <select id="slotSel" aria-label="Reminder"><option value="1">👋 Morning text</option><option value="2">⏳ Afternoon text</option><option value="3" selected>⏰ Evening text</option></select> <button class="btn sm" id="remindBtn" type="button">Send reminder now</button>';
-      if (!me || !me.all) $("#pushStrip").innerHTML = $("#pushStrip").innerHTML.split("<!--hod-->")[0];
+        (canRemind() ? '' : '<!--hod-->') + ' · <select id="slotSel" aria-label="Reminder"><option value="1">👋 Morning text</option><option value="2">⏳ Afternoon text</option><option value="3" selected>⏰ Evening text</option></select> <button class="btn sm" id="remindBtn" type="button">Send reminder now</button>';
+      if (!canRemind()) $("#pushStrip").innerHTML = $("#pushStrip").innerHTML.split("<!--hod-->")[0];
       if ($("#remindBtn")) $("#remindBtn").onclick = async () => {
         const b = $("#remindBtn");
         if (!confirm("Send a push reminder now to every student with notifications on who hasn't attempted today?")) return;
