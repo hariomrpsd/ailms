@@ -238,6 +238,24 @@ const DemoBackend = (() => {
       { id: "B2022-12", year: "2022", kind: "Board exam", paper: "CBSE Board Exam 2022 (Term 2)", n: "12", unit: "Evaluating Models", type: "Short answer", marks: 1, q: "What is F1 score?", o: [], a: "F1 score is the balance between Precision and Recall: F1 = 2 × Precision × Recall / (Precision + Recall).", src: "Written by the app (no official key)", pdf: "https://www.cbse.gov.in/cbsenew/question-paper/2022/X/Artificial_Intelligence.zip" },
       { id: "S2025-1i", year: "2025-26", kind: "Sample paper", paper: "CBSE Sample Paper 2025-26", n: "1(i)", unit: "ES: Communication Skills", type: "MCQ", marks: 1, q: "Which type of non-verbal communication is shown by actions like raising a hand to greet or pointing a finger at someone?", o: ["Facial Expression", "Posture", "Gesture", "Eye Contact"], a: "c", src: "CBSE marking scheme", pdf: "https://cbseacademic.nic.in/web_material/Curriculum26/SQP_MS_X/417_AI_SQP.pdf" },
     ] };
+    if (p.action === "usage") { // demo: made-up numbers so the Usage panel can be tried
+      if (tMe(p).role !== "Admin") throw new Error("Only an Admin can see usage");
+      const rows = [], acts = ["start", "submit", "summary", "lookup", "live", "teacher", "pyq"], now = new Date();
+      const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      for (let k = 13; k >= 0; k--) {
+        const d = new Date(now - k * 864e5), last = k ? 23 : now.getHours();
+        for (let h = 6; h <= last; h++) {
+          const busy = h === 7 || h === 16 || h === 20 ? 4 : 1;
+          let n = 0, ms = 0, mx = 0, e = 0;
+          acts.forEach((a, i) => { const c = Math.round((12 - i) * busy * (0.6 + ((k * 7 + h * 3 + i) % 5) / 5)), av = 600 + i * 150 + ((h + i) % 4) * 90, x = av * 3, er = (h + i + k) % 11 === 0 ? 1 : 0;
+            rows.push({ date: iso(d), hour: h, action: a, n: c, avg: av, mx: x, e: er, pm: 0, cf: 0, push: 0 }); n += c; ms += c * av; mx = Math.max(mx, x); e += er; });
+          rows.push({ date: iso(d), hour: h, action: "(hour total)", n, avg: Math.round(ms / Math.max(1, n)), mx, e, pm: Math.round(n / 9), cf: busy > 1 && k % 3 === 0 ? 2 : 0, push: h === 6 || h === 16 || h === 20 ? 180 : 0 });
+        }
+      }
+      const tabs = [["Scores", 2400, 12], ["Log", 3100, 9], ["Bank", 701, 12], ["Students", 566, 4], ["PYQ", 241, 16], ["Push", 320, 4], ["Usage", 2100, 10], ["Teachers", 9, 8]]
+        .map(([name, r, c]) => ({ name, rows: r, cols: c, cells: Math.max(1000, r + 200) * Math.max(26, c) }));
+      return { rows, tabs, triggers: ["remindMorning", "remindAfternoon", "remindEvening", "flushUsage"], today: iso(now), hour: now.getHours() };
+    }
     if (p.action === "subscribe") return { ok: true };
     if (p.action === "remindNow") { if (!tMe(p).all) throw new Error("Only the HOD can send reminders"); return { sent: 0, skipped: "demo mode" }; }
     throw new Error("Unknown action");
@@ -248,14 +266,27 @@ const DemoBackend = (() => {
 const Api = (() => {
   const demo = !CONFIG.API_URL;
   let skey = "";
+  const CF_KEY = "ailms_failed_requests";
   async function post(payload) {
     if (skey && payload.admission && !payload.skey) payload.skey = skey;
     if (demo) return DemoBackend.handle(payload);
     if (typeof navigator !== "undefined" && navigator.onLine === false) throw new Error("You are offline");
-    // No custom headers => "simple" request, avoids CORS preflight with Apps Script.
-    const res = await fetch(CONFIG.API_URL, { method: "POST", body: JSON.stringify(payload) });
-    if (!res.ok) throw new Error("Server error " + res.status);
-    const data = await res.json();
+    // Requests that never got a reply (server busy / network drop) are counted on the phone and reported
+    // with the next request that works, for Admin → 📊 Usage.
+    let cf = 0;
+    try { cf = Number(localStorage.getItem(CF_KEY)) || 0; } catch (e) {}
+    if (cf) payload.cf = cf;
+    let data;
+    try {
+      // No custom headers => "simple" request, avoids CORS preflight with Apps Script.
+      const res = await fetch(CONFIG.API_URL, { method: "POST", body: JSON.stringify(payload) });
+      if (!res.ok) throw new Error("Server error " + res.status);
+      data = await res.json();
+    } catch (e) {
+      if (navigator.onLine !== false) try { localStorage.setItem(CF_KEY, String(Math.min(50, cf + 1))); } catch (x) {}
+      throw e;
+    }
+    if (cf) try { localStorage.removeItem(CF_KEY); } catch (e) {}
     if (data && data.error) throw new Error(data.error);
     return data;
   }
@@ -265,6 +296,7 @@ const Api = (() => {
     slogin: (admission, password) => post({ action: "slogin", admission, password }),
     tlogin: (user, password) => post({ action: "tlogin", user, password }),
     studentHistory: (auth, admission) => post({ action: "studentHistory", auth, admission }),
+    usage: (auth) => post({ action: "usage", auth }),
     lookup: (admission) => post({ action: "lookup", admission }),
     pyq: () => post({ action: "pyq" }),
     start: (admission, day, kind, device, section) => post({ action: "start", admission, day, kind: kind || "main", device: device || "", section: section || "" }),
