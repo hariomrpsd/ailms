@@ -6,7 +6,7 @@
   const KEY = "ailms_pyq";
   const L = "ABCD";
   let rows = [];
-  const sel = { paper: null, unit: null, type: null, marks: null };
+  const sel = { part: null, paper: null, unit: null, type: null, marks: null };
   const open = new Set(); // ids whose answer is shown
 
   if (/from=teacher/.test(location.search)) $("#backBtn").href = "teacher.html";
@@ -40,12 +40,16 @@
   document.addEventListener("click", () => document.querySelectorAll(".ms-panel").forEach((p) => p.classList.add("hidden")));
 
   const uniq = (f) => [...new Set(rows.map(f))];
+  const partOf = (r) => (/^ES:/.test(r.unit) ? "A" : "B"); // Part A = Employability Skills units ("ES: …")
   function initFilters() {
     const papers = uniq((r) => r.paper).sort((a, b) => b.localeCompare(a));
     const units = uniq((r) => r.unit).sort();
     const types = uniq((r) => r.type).sort();
     const marks = uniq((r) => r.marks).sort((a, b) => a - b);
+    const parts = uniq(partOf).sort();
+    sel.part = new Set(parts);
     sel.paper = new Set(papers); sel.unit = new Set(units); sel.type = new Set(types); sel.marks = new Set(marks);
+    multiSelect($("#fPart"), "Part", parts.map((p) => ({ v: p, t: p === "A" ? "Part A · Employability Skills" : "Part B · AI", short: p === "A" ? "A" : "B" })), "part");
     multiSelect($("#fPaper"), "Paper", papers.map((p) => ({ v: p, t: p, short: p.replace(/^CBSE /, "").replace(/Sample Paper/, "SQP").replace(/Board Exam/, "Board") })), "paper");
     multiSelect($("#fUnit"), "Unit", units.map((u) => ({ v: u, t: u })), "unit");
     multiSelect($("#fType"), "Type", types.map((t) => ({ v: t, t })), "type");
@@ -54,7 +58,7 @@
 
   function filtered() {
     const q = $("#fSearch").value.trim().toLowerCase();
-    return rows.filter((r) => sel.paper.has(r.paper) && sel.unit.has(r.unit) && sel.type.has(r.type) && sel.marks.has(r.marks) &&
+    return rows.filter((r) => sel.part.has(partOf(r)) && sel.paper.has(r.paper) && sel.unit.has(r.unit) && sel.type.has(r.type) && sel.marks.has(r.marks) &&
       (!q || (r.q + " " + r.o.join(" ") + " " + r.a).toLowerCase().includes(q)));
   }
   const official = (r) => /marking scheme/i.test(r.src);
