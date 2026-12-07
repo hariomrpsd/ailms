@@ -26,18 +26,18 @@
     </div>
     <button class="btn sm hidden" id="logoutBtn" type="button">🔒 Log out</button>
   </header>
-  <div id="demoPill" class="demo-pill hidden">Demo mode · log in as T001 / demo (or ADMIN / 1234)</div>
+  <div id="demoPill" class="demo-pill hidden">Demo mode · log in as 9000000001 / demo (HOD 9000000006, Wing Head 9000000007, or ADMIN / 1234)</div>
 
   <main class="t-main">
     <section id="pinScreen" class="view">
       <div class="login-hero">
         <div class="login-logo" aria-hidden="true">🔒</div>
         <h1>Teacher access</h1>
-        <p class="muted">Log in with your Emp ID and password.</p>
+        <p class="muted">Log in with your username (mobile number) and password.</p>
       </div>
       <form id="pinForm" class="card login-card">
-        <label for="emp" class="field-label">Emp ID</label>
-        <input id="emp" class="big-input" type="text" autocomplete="username" autocapitalize="characters" spellcheck="false" required>
+        <label for="emp" class="field-label">Username / Mobile</label>
+        <input id="emp" class="big-input" type="text" inputmode="tel" placeholder="e.g. 98765 43210" autocomplete="username" autocapitalize="characters" spellcheck="false" required>
         <label for="pin" class="field-label" style="margin-top:12px">Password</label>
         <input id="pin" class="big-input" type="password" autocomplete="current-password" required>
         <p id="pinErr" class="form-err"></p>
