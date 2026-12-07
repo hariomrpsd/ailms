@@ -657,3 +657,34 @@ body.teacher main.t-main { max-width: 1100px; }
 .cmp-tools select { min-height: 36px; }
 .ch-key.sw { width: 10px; height: 10px; border-top: 0; border-radius: 3px; background: var(--c1); }
 .ch-key.sw.k2 { background: var(--c2); } .ch-key.sw.k3 { background: var(--c3); } .ch-key.sw.k4 { background: var(--c4); } .ch-key.sw.k5 { background: var(--c5); } .ch-key.sw.k6 { background: var(--c6); }
+
+/* ===== Past CBSE questions (pyq.html) ===== */
+.pyq-main { max-width: 900px; margin: 0 auto; padding: 12px 16px 40px; }
+.pyq-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.pyq-tools input[type=search] { flex: 1 1 180px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--text); font: inherit; }
+.pyq-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 6px; }
+.pyq-actions { display: flex; gap: 8px; margin-left: auto; }
+.pyq-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: .88rem; cursor: pointer; }
+.pyq-list { display: grid; gap: 12px; margin-top: 10px; }
+.pyq-card { padding: 14px 16px; }
+.pyq-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; }
+.pyq-q { font-weight: 500; line-height: 1.5; }
+.pyq-opts { margin: 8px 0 4px; padding-left: 1.6em; line-height: 1.5; }
+.pyq-opts li { padding: 2px 4px; border-radius: 6px; }
+.pyq-opts li.ok { background: color-mix(in srgb, var(--good, #1baf7a) 18%, transparent); font-weight: 600; }
+.pyq-ans { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); line-height: 1.5; font-size: .92rem; }
+.pyq-ans-h { font-weight: 700; margin-bottom: 4px; }
+.pyq-card .btn.ghost { margin-top: 8px; }
+.pyq-src { display: inline-block; margin-top: 8px; color: var(--muted); }
+.pyq-link { display: flex; align-items: center; gap: 12px; margin: 14px 0 4px; padding: 14px 16px; color: var(--text); text-decoration: none; }
+.pyq-link > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; }
+.pyq-link-i { font-size: 1.6rem; }
+#backBtn { white-space: nowrap; flex-shrink: 0; text-decoration: none; }
+.print-only { display: none; }
+@media print {
+  .no-print, .appbar, .demo-pill { display: none !important; }
+  .print-only { display: block; font-size: 1.2rem; }
+  body { background: #fff; color: #000; }
+  .pyq-card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
+  .pyq-ans { background: #f3f3f3; }
+}
