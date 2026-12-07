@@ -29,6 +29,11 @@
   </header>
 
   <main id="main" class="pyq-main">
+    <div class="pyq-modes no-print" role="tablist">
+      <button class="chip active" type="button" data-mode="browse">📖 Browse</button>
+      <button class="chip" type="button" data-mode="quiz">📝 Quiz</button>
+      <button class="chip" type="button" data-mode="mock">📄 Mock paper</button>
+    </div>
     <div class="pyq-tools no-print">
       <div class="ms" id="fPart"></div>
       <div class="ms" id="fPaper"></div>
@@ -37,6 +42,7 @@
       <div class="ms" id="fMarks"></div>
       <input id="fSearch" type="search" placeholder="Search questions" aria-label="Search questions">
     </div>
+    <div id="browseBox">
     <div class="pyq-bar no-print">
       <strong id="count"></strong>
       <label class="pyq-toggle"><input type="checkbox" id="showAns"> Show all answers</label>
@@ -48,6 +54,9 @@
     <p class="small muted no-print" id="note">Answers to sample papers are from CBSE's marking schemes. CBSE has not published answer keys for the board exams, so those answers are written by this app: check them with your teacher.</p>
     <h1 class="print-only" id="printTitle">Past CBSE Questions · AI (417) Class X</h1>
     <div id="list" class="pyq-list"></div>
+    </div>
+    <div id="quizBox" class="hidden"></div>
+    <div id="mockBox" class="hidden"></div>
   </main>
 
   <script src="js/config.js"></script>
