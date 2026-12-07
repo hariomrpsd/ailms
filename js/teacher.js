@@ -77,6 +77,7 @@
       || (me.all ? "Teacher · all sections" : "Teacher");
     $("#meBar").innerHTML = `👤 <b>${esc(me.name || me.id || "")}</b> <span class="pill ${me.all ? "hi" : "mid"}">${esc(scope)}</span>` +
       (me.all ? "" : ` <span class="small muted">Sections: ${esc(mySecs().join(", "))}</span>`);
+    $("#usageChip").classList.toggle("hidden", me.role !== "Admin");
     initFilters();
     render();
   }
@@ -296,9 +297,9 @@
     sel.innerHTML = '<option value="">All days</option>' +
       DAYS.map((d) => `<option value="${d.day}">Day ${d.day} – ${esc(d.topic)}</option>`).join("");
     sel.value = prev;
-    sel.classList.toggle("hidden", view === "days" || view === "sections" || view === "notdone" || view === "charts" || view === "compare");
-    $("#fSection").classList.toggle("hidden", view === "notdone" || view === "compare");
-    $("#fSearch").classList.toggle("hidden", view === "compare" || view === "charts");
+    sel.classList.toggle("hidden", view === "days" || view === "sections" || view === "notdone" || view === "charts" || view === "compare" || view === "usage");
+    $("#fSection").classList.toggle("hidden", view === "notdone" || view === "compare" || view === "usage");
+    $("#fSearch").classList.toggle("hidden", view === "compare" || view === "charts" || view === "usage");
     $("#ndTools").classList.toggle("hidden", view !== "notdone");
     if (view === "notdone") initNdTools();
   }
@@ -571,6 +572,7 @@
     renderStats();
     if (view === "charts") { renderCharts(); return; }
     if (view === "compare") { renderCompare(); return; }
+    if (view === "usage") { renderUsage(); return; }
     current = buildView();
     if (sort.key) {
       const k = sort.key;
@@ -778,6 +780,92 @@
     Charts.line($("#cmpPart"), { labels, tipLabel: tip,
       series: stats.map((x) => ({ name: x.it.short || x.it.t, values: days.map((d) => new Set(x.l.filter((r) => r.day === d).map((r) => r.admission)).size) })) });
     Charts.hbars($("#cmpBar"), { items: stats.map((x) => ({ label: x.it.short || x.it.t, value: x.avg || 0, note: x.students + " students", color: x.i + 1 })), max: 100, unit: "%" });
+  }
+
+  // ---------- usage tab (Admin) ----------
+  // Google's limits as published (they can change): see developers.google.com/apps-script/guides/services/quotas
+  const LIMITS = { concurrent: 30, fetchDay: 20000, fetchDayWs: 100000, triggerMin: 90, cells: 10000000 };
+  let usage = null, usageAt = 0, usageDay = null;
+  async function renderUsage(force) {
+    $("#viewNote").textContent = "Admin only. How hard the app is working, from the server's own counters. Numbers under very heavy load are approximate.";
+    const wrap = $("#tableWrap");
+    if (!usage || force || Date.now() - usageAt > 120000) {
+      wrap.innerHTML = '<p class="muted">Loading usage…</p>';
+      try { usage = await Api.usage(auth()); usageAt = Date.now(); }
+      catch (e) { wrap.innerHTML = '<p class="form-err">' + esc(e.message) + "</p>"; return; }
+      if (view !== "usage") return;
+    }
+    const U = usage, all = U.rows.filter((r) => r.action !== "(hour total)"), tot = U.rows.filter((r) => r.action === "(hour total)");
+    const dates = [...new Set(U.rows.map((r) => r.date))].sort();
+    if (!usageDay || !dates.includes(usageDay)) usageDay = dates.includes(U.today) ? U.today : dates[dates.length - 1] || U.today;
+    const D = usageDay, isToday = D === U.today;
+    const dayTot = tot.filter((r) => r.date === D), dayAll = all.filter((r) => r.date === D);
+    const sum = (l, k) => l.reduce((a, r) => a + (r[k] || 0), 0);
+    const req = sum(dayTot, "n"), errs = sum(dayTot, "e"), cf = sum(dayTot, "cf"), push = sum(dayTot, "push");
+    const avgMs = req ? Math.round(dayTot.reduce((a, r) => a + r.avg * r.n, 0) / req) : 0;
+    const peak = dayTot.reduce((b, r) => (r.pm > b.pm ? r : b), { pm: 0, hour: null });
+    // Little's law: requests in the busiest minute × average seconds each ÷ 60 ≈ how many ran at the same moment.
+    const conc = dayTot.reduce((m, r) => Math.max(m, (r.pm * r.avg) / 60000), 0);
+    const concTxt = conc < 1 ? "< 1" : conc.toFixed(1);
+    const rem = dayAll.filter((r) => r.action === "reminders"), remMin = rem.reduce((a, r) => a + r.avg * r.n, 0) / 60000;
+    const cells = U.tabs.reduce((a, t) => a + t.cells, 0);
+    const hb = (v, lim) => { const p = (v / lim) * 100, [c, t] = p >= 80 ? ["lo", "High"] : p >= 50 ? ["mid", "Watch"] : ["hi", "OK"]; return `<span class="pill ${c}">${t} · ${p < 1 && p > 0 ? "<1" : Math.round(p)}%</span>`; };
+    const hours = []; for (let h = 0; h <= (isToday ? U.hour : 23); h++) hours.push(h);
+    const byH = (h) => dayTot.find((r) => r.hour === h) || { n: 0, avg: 0, pm: 0 };
+    const acts = {};
+    dayAll.forEach((r) => { const a = acts[r.action] || (acts[r.action] = { n: 0, ms: 0, mx: 0, e: 0 }); a.n += r.n; a.ms += r.avg * r.n; a.mx = Math.max(a.mx, r.mx); a.e += r.e; });
+    const actRows = Object.entries(acts).sort((a, b) => b[1].n - a[1].n);
+    const slowest = Math.max(0, ...actRows.map(([, a]) => a.mx));
+    const NAMES = { start: "Start quiz", submit: "Submit quiz", summary: "Leaderboard / my scores", lookup: "Login: admission no.", slogin: "Login: student password",
+      tlogin: "Login: staff", teacher: "Teacher dashboard", live: "Live counter", pyq: "Past questions", setGuestName: "Guest name", approveGuest: "Guest approve / verify",
+      subscribe: "Turn on reminders", remindNow: "Send reminders now", studentHistory: "Student history", usage: "This usage panel", reminders: "Reminder pushes (auto)", "?": "Unknown / bad request" };
+    const fmtMs = (ms) => (ms >= 1000 ? (ms / 1000).toFixed(1) + " s" : Math.round(ms) + " ms");
+    const n0 = (v) => Number(v || 0).toLocaleString("en-IN");
+    const dayName = (d) => (d === U.today ? "Today" : new Date(d + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }));
+    wrap.innerHTML = `
+      <div class="cmp-tools">
+        <select id="usageDay" aria-label="Day">${(dates.length ? dates.slice().reverse() : [U.today]).map((d) => `<option value="${d}"${d === D ? " selected" : ""}>${dayName(d)}</option>`).join("")}</select>
+        <button class="btn sm" type="button" id="usageRefresh">↻ Refresh</button>
+      </div>
+      <div class="p-cards p-cards4" style="margin:4px 0 10px">
+        <div class="stat-tile"><div class="v">${n0(req)}</div><div class="l">Requests</div></div>
+        <div class="stat-tile"><div class="v">${n0(peak.pm)}</div><div class="l">Busiest minute${peak.hour != null && peak.pm ? " (" + peak.hour + ":00 hr)" : ""}</div></div>
+        <div class="stat-tile"><div class="v">${concTxt}</div><div class="l">At the same moment (limit ≈ ${LIMITS.concurrent})</div></div>
+        <div class="stat-tile"><div class="v">${fmtMs(avgMs)}</div><div class="l">Average reply time</div></div>
+        <div class="stat-tile"><div class="v">${n0(errs)}</div><div class="l">Error replies</div></div>
+        <div class="stat-tile"><div class="v">${n0(cf)}</div><div class="l">Failed on phones</div></div>
+        <div class="stat-tile"><div class="v">${n0(push)}</div><div class="l">Push messages</div></div>
+        <div class="stat-tile"><div class="v">${(cells / 1e6).toFixed(2)}M</div><div class="l">Sheet cells (limit 10M)</div></div>
+      </div>
+      <div class="ch-grid2">
+        <div class="ch-card"><h3>⏱ Requests by hour</h3><div class="ch-sub">${isToday ? "Today so far" : esc(dayName(D))}</div><div id="uHour"></div></div>
+        <div class="ch-card"><h3>🔥 Busiest minute in each hour</h3><div class="ch-sub">Requests in that one minute</div><div id="uPeak"></div></div>
+        <div class="ch-card"><h3>📅 Requests per day</h3><div class="ch-sub">Last ${dates.length || 1} day${dates.length === 1 ? "" : "s"}</div><div id="uDays"></div></div>
+        <div class="ch-card"><h3>🐢 Average reply time per day</h3><div class="ch-sub">Seconds; slower days mean the sheet is busy or large</div><div id="uSpeed"></div></div>
+      </div>
+      <h3 class="sd-h3">🚦 Google limits</h3>
+      <div class="table-wrap"><table class="t-table"><thead><tr><th>Limit</th><th>Google's limit</th><th>${isToday ? "Today" : "This day"}</th><th>Status</th></tr></thead><tbody>
+        <tr><td class="title">Requests running at the same moment</td><td data-label="Google's limit">about ${LIMITS.concurrent}</td><td data-label="Used">≈ ${concTxt} at peak</td><td data-label="Status">${hb(conc, LIMITS.concurrent)}</td></tr>
+        <tr><td class="title">Outgoing web calls per day (push)</td><td data-label="Google's limit">${n0(LIMITS.fetchDay)} (Gmail) · ${n0(LIMITS.fetchDayWs)} (Workspace)</td><td data-label="Used">${n0(push)}</td><td data-label="Status">${hb(push, LIMITS.fetchDay)}</td></tr>
+        <tr><td class="title">Scheduled-run time per day</td><td data-label="Google's limit">${LIMITS.triggerMin} min (Gmail) · 6 h (Workspace)</td><td data-label="Used">${remMin.toFixed(1)} min</td><td data-label="Status">${hb(remMin, LIMITS.triggerMin)}</td></tr>
+        <tr><td class="title">Spreadsheet cells</td><td data-label="Google's limit">10,000,000</td><td data-label="Used">${n0(cells)}</td><td data-label="Status">${hb(cells, LIMITS.cells)}</td></tr>
+        <tr><td class="title">Time per request</td><td data-label="Google's limit">6 minutes</td><td data-label="Used">slowest ${fmtMs(slowest)}</td><td data-label="Status">${hb(slowest, 360000)}</td></tr>
+      </tbody></table></div>
+      <h3 class="sd-h3">📋 By request type</h3>
+      <div class="table-wrap"><table class="t-table"><thead><tr><th>Request</th><th>Count</th><th>Average</th><th>Slowest</th><th>Errors</th></tr></thead><tbody>
+        ${actRows.map(([a, x]) => `<tr><td class="title">${esc(NAMES[a] || a)}</td><td data-label="Count">${n0(x.n)}</td><td data-label="Average">${fmtMs(x.ms / Math.max(1, x.n))}</td><td data-label="Slowest">${fmtMs(x.mx)}</td><td data-label="Errors">${n0(x.e)}</td></tr>`).join("") || '<tr><td class="muted">No requests recorded yet.</td></tr>'}
+      </tbody></table></div>
+      <div class="ch-card"><h3>🗂 Sheet size by tab</h3><div class="ch-sub">Cells (rows × columns the tab has, including empty ones)</div><div id="uTabs"></div></div>
+      <p class="small muted" style="margin-top:12px">"Error replies" include normal refusals such as a wrong password. "Failed on phones" are requests that never got an answer (server busy or network drop); phones report them with their next request. "At the same moment" is estimated from the busiest minute and the average reply time. Scheduled jobs: ${esc(U.triggers.join(", ") || "none")}. Details are saved hour by hour in the <b>Usage</b> tab of the Google Sheet.</p>`;
+    $("#usageDay").onchange = () => { usageDay = $("#usageDay").value; renderUsage(); };
+    $("#usageRefresh").onclick = () => renderUsage(true);
+    const tip = (i) => hours[i] + ":00–" + hours[i] + ":59";
+    Charts.bars($("#uHour"), { labels: hours.map(String), values: hours.map((h) => byH(h).n), name: "Requests", tipLabel: tip });
+    Charts.bars($("#uPeak"), { labels: hours.map(String), values: hours.map((h) => byH(h).pm), name: "Busiest minute", color: 2, tipLabel: tip });
+    const perDay = dates.map((d) => tot.filter((r) => r.date === d)), dl = dates.map((d) => d.slice(8) + "/" + d.slice(5, 7));
+    Charts.line($("#uDays"), { labels: dl, series: [{ name: "Requests", values: perDay.map((l) => sum(l, "n")) }] });
+    Charts.line($("#uSpeed"), { labels: dl, unit: "s", series: [{ name: "Average reply", values: perDay.map((l) => { const n = sum(l, "n"); return n ? Math.round(l.reduce((a, r) => a + r.avg * r.n, 0) / n / 100) / 10 : null; }) }] });
+    Charts.hbars($("#uTabs"), { items: U.tabs.slice().sort((a, b) => b.cells - a.cells).map((t) => ({ label: t.name, value: t.cells, note: t.rows + " rows" })) });
   }
 
   function showQuestion(id) {
