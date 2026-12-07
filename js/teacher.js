@@ -24,7 +24,7 @@
   }
   const latestDay = () => Math.max(1, Math.min(currentDay(), DAYS.length));
 
-  let guests = [], live = null, liveTimer = null, me = null, waLinks = {};
+  let guests = [], live = null, liveTimer = null, me = null, waLinks = {}, staff = [], subject = "AI-417";
   const mySecs = () => (me && !me.all && me.sections && me.sections.length ? me.sections : CONFIG.SECTIONS);
   const auth = () => (me ? me.auth : "");
   const canRemind = () => !!(me && me.all && me.role !== "Teacher"); // HOD, Wing Head, Admin
@@ -97,6 +97,9 @@
     questions.forEach((x) => { if (BY_ID[x.id] && x.q) Object.assign(BY_ID[x.id], { q: x.q, o: x.o, a: x.a, e: x.e }); });
     guests = res.guests || [];
     waLinks = res.waLinks || {};
+    staff = res.staff || [];
+    subject = res.subject || "AI-417";
+    if (res.me) me = Object.assign(me || {}, res.me);
     if (res.live) { live = res.live; renderLive(); } else refreshLive();
     if (!liveTimer) liveTimer = setInterval(refreshLive, 60000);
   }
@@ -159,7 +162,7 @@
     if (opt.scroll) $("#tabs").scrollIntoView({ block: "start", behavior: "smooth" });
   }
   // ---------- multi-select dropdowns (Not attempted view) ----------
-  const ndSel = { sec: null, day: null };
+  const ndSel = { sec: null, day: null, cmp: null };
   function multiSelect(el, label, options, key, onChange) {
     const sel = ndSel[key];
     const txt = () => {
@@ -289,8 +292,9 @@
     sel.innerHTML = '<option value="">All days</option>' +
       DAYS.map((d) => `<option value="${d.day}">Day ${d.day} – ${esc(d.topic)}</option>`).join("");
     sel.value = prev;
-    sel.classList.toggle("hidden", view === "days" || view === "sections" || view === "notdone" || view === "charts");
-    $("#fSection").classList.toggle("hidden", view === "notdone");
+    sel.classList.toggle("hidden", view === "days" || view === "sections" || view === "notdone" || view === "charts" || view === "compare");
+    $("#fSection").classList.toggle("hidden", view === "notdone" || view === "compare");
+    $("#fSearch").classList.toggle("hidden", view === "compare" || view === "charts");
     $("#ndTools").classList.toggle("hidden", view !== "notdone");
     if (view === "notdone") initNdTools();
   }
@@ -559,6 +563,7 @@
   function render() {
     renderStats();
     if (view === "charts") { renderCharts(); return; }
+    if (view === "compare") { renderCompare(); return; }
     current = buildView();
     if (sort.key) {
       const k = sort.key;
@@ -692,6 +697,73 @@
       Charts.hbars($("#chTop"), { items: top.map((a) => ({ label: (a.name ? a.name : "Guest " + a.admission), value: a.pct, note: a.days + " days" })), max: 100, unit: "%" });
       $$("#chTop .ch-hrow").forEach((r, i) => { r.classList.add("click"); r.onclick = () => showStudent(top[i].admission); });
     } else $("#chTop").innerHTML = '<p class="muted small">No scores yet.</p>';
+  }
+
+  // ---------- compare tab ----------
+  // Teacher: their sections. HOD: + teachers. Wing Head: + subjects. Admin: + schools.
+  const CMP_MAX = 6;
+  let cmpBy = null;
+  function cmpGroups() {
+    const role = (me && me.role) || "Teacher", g = [{ v: "sections", t: "Sections" }];
+    if (role !== "Teacher" && staff.length) g.push({ v: "teachers", t: "Teachers" });
+    if (role === "Wing Head" || role === "Admin") g.push({ v: "subjects", t: "Subjects" });
+    if (role === "Admin") g.push({ v: "schools", t: "Schools" });
+    return g;
+  }
+  function cmpItems(by) {
+    if (by === "teachers") return staff.map((t) => ({ v: t.id, t: t.name + " (" + t.sections.join(", ") + ")", short: t.name,
+      match: (r) => t.sections.includes(r.section) && (!r.school || r.school === t.school) }));
+    if (by === "subjects") return [{ v: subject, t: subject, short: subject, match: () => true }];
+    if (by === "schools") {
+      const set = new Set(rows.map((r) => r.school).concat(roster.map((r) => r.school)).filter(Boolean));
+      if (me && me.school) set.add(me.school);
+      return [...set].sort().map((x) => ({ v: x, t: x, short: x, match: (r) => (r.school || me.school) === x }));
+    }
+    return mySecs().map((x) => ({ v: x, t: "Section " + x, short: x, match: (r) => r.section === x }));
+  }
+  function renderCompare() {
+    const groups = cmpGroups();
+    if (!cmpBy || !groups.some((g) => g.v === cmpBy)) { cmpBy = groups[0].v; ndSel.cmp = null; }
+    const items = cmpItems(cmpBy);
+    if (!ndSel.cmp) ndSel.cmp = new Set(items.slice(0, 4).map((i) => i.v));
+    $("#viewNote").textContent = "Pick what to compare and tick up to " + CMP_MAX + " items. Tap or hover a point for exact numbers.";
+    $("#tableWrap").innerHTML = `
+      <div class="cmp-tools">
+        <select id="cmpBy" aria-label="Compare by">${groups.map((g) => `<option value="${g.v}"${g.v === cmpBy ? " selected" : ""}>Compare ${g.t.toLowerCase()}</option>`).join("")}</select>
+        <div class="ms" id="msCmp"></div>
+      </div>
+      <div id="cmpBody"></div>`;
+    $("#cmpBy").onchange = () => { cmpBy = $("#cmpBy").value; ndSel.cmp = null; renderCompare(); };
+    multiSelect($("#msCmp"), "✔", items, "cmp", drawCompare);
+    drawCompare();
+  }
+  function drawCompare() {
+    const items = cmpItems(cmpBy), picked = items.filter((i) => ndSel.cmp.has(i.v));
+    const body = $("#cmpBody");
+    if (!picked.length) { body.innerHTML = '<p class="muted small">Tick at least one item above.</p>'; return; }
+    const show = picked.slice(0, CMP_MAX);
+    const ld = latestDay(), days = DAYS.filter((d) => d.day <= ld).map((d) => d.day);
+    const avg = (l) => { const a = l.reduce((x, r) => x + r.score, 0), b = l.reduce((x, r) => x + r.total, 0); return b ? pct(a, b) : null; };
+    const stats = show.map((it, i) => {
+      const l = rows.filter(it.match), studs = new Set(l.map((r) => r.admission));
+      return { it, i, l, avg: avg(l), students: studs.size, attempts: l.length,
+        time: l.length ? l.reduce((x, r) => x + (r.timeSec || 0), 0) / l.length : 0 };
+    });
+    body.innerHTML = `
+      ${picked.length > CMP_MAX ? `<p class="small muted">Showing the first ${CMP_MAX} of ${picked.length} ticked. Untick some to see others.</p>` : ""}
+      <div class="ch-grid2">
+        <div class="ch-card"><h3>📈 Average score % by day</h3><div class="ch-sub">Each line is one ${esc(cmpBy.replace(/s$/, ""))}</div><div id="cmpLine"></div></div>
+        <div class="ch-card"><h3>👥 Students who attempted, by day</h3><div class="ch-sub">How many different students practised each day</div><div id="cmpPart"></div></div>
+        <div class="ch-card"><h3>🏁 Overall average %</h3><div class="ch-sub">All days so far</div><div id="cmpBar"></div></div>
+      </div>
+      <div class="table-wrap"><table class="t-table"><thead><tr><th>${esc(cmpBy.replace(/^./, (c) => c.toUpperCase()).replace(/s$/, ""))}</th><th>Students</th><th>Attempts</th><th>Avg %</th><th>Avg time</th></tr></thead>
+        <tbody>${stats.map((x) => `<tr><td><i class="ch-key sw k${x.i + 1}"></i>${esc(x.it.t)}</td><td>${x.students}</td><td>${x.attempts}</td><td>${x.avg == null ? "–" : pill(x.avg)}</td><td>${fmtTime(x.time)}</td></tr>`).join("")}</tbody></table></div>`;
+    const tip = (i) => "Day " + days[i] + " – " + DAYS[days[i] - 1].topic, labels = days.map((d) => "D" + d);
+    Charts.line($("#cmpLine"), { labels, max: 100, unit: "%", tipLabel: tip,
+      series: stats.map((x) => ({ name: x.it.short || x.it.t, values: days.map((d) => avg(x.l.filter((r) => r.day === d))) })) });
+    Charts.line($("#cmpPart"), { labels, tipLabel: tip,
+      series: stats.map((x) => ({ name: x.it.short || x.it.t, values: days.map((d) => new Set(x.l.filter((r) => r.day === d).map((r) => r.admission)).size) })) });
+    Charts.hbars($("#cmpBar"), { items: stats.map((x) => ({ label: x.it.short || x.it.t, value: x.avg || 0, note: x.students + " students", color: x.i + 1 })), max: 100, unit: "%" });
   }
 
   function showQuestion(id) {
