@@ -128,6 +128,10 @@
       render();
     } catch (e) { alert("Failed: " + e.message); }
   }
+  async function guestVerify(adm, on) {
+    try { await Api.verifyGuest(auth(), adm, on); const g = guestOf(adm); if (g) g.verified = on; render(); }
+    catch (e) { alert("Failed: " + e.message); }
+  }
   $("#logoutBtn").onclick = () => { ss.del("ailms_auth"); location.reload(); };
   $("#refreshBtn").onclick = async () => {
     const b = $("#refreshBtn");
@@ -391,20 +395,23 @@
         if (r.updated >= g.updated) { g.updated = r.updated; g.section = r.section; }
       });
       guests.forEach((gs) => { if (!m[gs.admission] && (!q || gs.admission.includes(q) || gs.name.toUpperCase().includes(q))) m[gs.admission] = { admission: gs.admission, section: "", days: {}, score: 0, total: 0, attempts: 0, updated: 0, devices: {} }; });
-      const data = Object.values(m).map((g) => ({ gname: (guestOf(g.admission) || {}).name || "", approved: !!(guestOf(g.admission) || {}).approved, admission: g.admission, section: g.section, dayList: Object.keys(g.days).map(Number).sort((a, b) => a - b).join(", "),
+      const data = Object.values(m).map((g) => ({ gname: (guestOf(g.admission) || {}).name || "", approved: !!(guestOf(g.admission) || {}).approved, verified: !!(guestOf(g.admission) || {}).verified, admission: g.admission, section: g.section, dayList: Object.keys(g.days).map(Number).sort((a, b) => a - b).join(", "),
         days: Object.keys(g.days).length, score: g.score, total: g.total, pct: pct(g.score, g.total), attempts: g.attempts, device: Object.keys(g.devices).join(", "), updated: g.updated }));
       if (!sort.key) data.sort((a, b) => b.updated - a.updated);
       return {
-        note: data.length + " admission number(s) not in the Class 10 roster. Guests type their own name; other students see it on leaderboards only after you tap ✓ Approve. Tap a row to see their days.",
+        note: data.length + " admission number(s) not in the Class 10 roster. Guests type their own name; other students see it on leaderboards only after you tap ✓ Approve. Tap ☑ Mark verified once you have checked the admission number is real. Tap a row to see their days.",
         click: (r) => showStudent(r.admission),
-        after: (wrap) => wrap.querySelectorAll("[data-g]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const [act, a] = b.dataset.g.split("|"); guestAction(a, act === "ok", act === "del"); })),
+        after: (wrap) => wrap.querySelectorAll("[data-g]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const [act, a] = b.dataset.g.split("|"); if (act === "ver" || act === "unver") guestVerify(a, act === "ver"); else guestAction(a, act === "ok", act === "del"); })),
         cols: [
           { k: "admission", t: "Adm. No.", title: 1 },
           { k: "gname", t: "Name given", html: (r) => r.gname ? esc(r.gname) + " (Guest)" : '<span class="muted">not given yet</span>' },
           { k: "approved", t: "Shown to others?", html: (r) => !r.gname ? "–" : '<div class="g-act">' + (r.approved
             ? '<span class="pill hi">✓ Approved</span><button class="btn sm" data-g="no|' + esc(r.admission) + '">Hide</button>'
             : '<span class="pill mid">Pending</span><button class="btn sm primary" data-g="ok|' + esc(r.admission) + '">✓ Approve</button>') +
-            '<button class="btn sm" data-g="del|' + esc(r.admission) + '">🗑 Ask again</button></div>' }, { k: "section", t: "Section chosen" }, { k: "days", t: "Days done", n: 1 },
+            '<button class="btn sm" data-g="del|' + esc(r.admission) + '">🗑 Ask again</button></div>' },
+          { k: "verified", t: "Adm. no. checked?", html: (r) => !r.gname ? "–" : '<div class="g-act">' + (r.verified
+            ? '<span class="pill hi">☑ Verified</span><button class="btn sm" data-g="unver|' + esc(r.admission) + '">Undo</button>'
+            : '<button class="btn sm" data-g="ver|' + esc(r.admission) + '">☑ Mark verified</button>') + '</div>' }, { k: "section", t: "Section chosen" }, { k: "days", t: "Days done", n: 1 },
           { k: "dayList", t: "Days", wrap: 1 }, { k: "score", t: "Score", n: 1, f: (v, r) => r.score + "/" + r.total },
           { k: "pct", t: "%", n: 1, html: (r) => pill(r.pct) }, { k: "attempts", t: "Attempts", n: 1 },
           { k: "device", t: "Device" }, { k: "updated", t: "Last active", f: fmtDT },
