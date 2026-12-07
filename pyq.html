@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Past CBSE Questions – AI Practice</title>
+  <meta name="description" content="Past CBSE board and sample paper questions for Class X Artificial Intelligence (417).">
+  <meta name="theme-color" content="#5b4ff5">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    try { var t = localStorage.getItem("ailms_theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="brand">
+      <img class="logo" src="icons/logo-128.png" alt="RPS GOS Dharuhera">
+      <div class="brand-text">
+        <div class="brand-title">Past CBSE Questions</div>
+        <div class="brand-sub">Class X · AI 417 · board &amp; sample papers</div>
+      </div>
+    </div>
+    <a class="btn sm" id="backBtn" href="index.html">← Back</a>
+  </header>
+
+  <main id="main" class="pyq-main">
+    <div class="pyq-tools no-print">
+      <div class="ms" id="fPaper"></div>
+      <div class="ms" id="fUnit"></div>
+      <div class="ms" id="fType"></div>
+      <div class="ms" id="fMarks"></div>
+      <input id="fSearch" type="search" placeholder="Search questions" aria-label="Search questions">
+    </div>
+    <div class="pyq-bar no-print">
+      <strong id="count"></strong>
+      <label class="pyq-toggle"><input type="checkbox" id="showAns"> Show all answers</label>
+      <span class="pyq-actions">
+        <button class="btn sm" id="printBtn" type="button">🖨 Print</button>
+        <button class="btn sm primary" id="csvBtn" type="button">⬇ CSV</button>
+      </span>
+    </div>
+    <p class="small muted no-print" id="note">Answers to sample papers are from CBSE's marking schemes. CBSE has not published answer keys for the board exams, so those answers are written by this app: check them with your teacher.</p>
+    <h1 class="print-only" id="printTitle">Past CBSE Questions · AI (417) Class X</h1>
+    <div id="list" class="pyq-list"></div>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/pyq.js"></script>
+</body>
+</html>
