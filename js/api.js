@@ -232,6 +232,11 @@ const DemoBackend = (() => {
         guests: Object.entries(loadG()).map(([a, g]) => ({ admission: a, name: g.name, approved: g.approved })),
       };
     }
+    if (p.action === "pyq") return { rows: [ // demo: three questions; the real list is in the PYQ tab of the sheet
+      { id: "S2025-2i", year: "2025-26", kind: "Sample paper", paper: "CBSE Sample Paper 2025-26", n: "2(i)", unit: "Project Cycle & Ethics", type: "Fill in the blank", marks: 1, q: "With respect to the type of data fed into the AI model, AI models can be broadly classified into ____ domains.", o: [], a: "Three", src: "CBSE marking scheme", pdf: "https://cbseacademic.nic.in/web_material/Curriculum26/SQP_MS_X/417_AI_SQP.pdf" },
+      { id: "B2024-3v", year: "2024", kind: "Board exam", paper: "CBSE Board Exam 2024", n: "3(v)", unit: "Evaluating Models", type: "MCQ", marks: 1, q: "In spam email detection, which of the following will be considered a \"False Negative\"?", o: ["When a legitimate email is accurately identified as not spam.", "When a spam email is mistakenly identified as legitimate.", "When an email is accurately recognised as spam.", "When an email is inaccurately labelled as important."], a: "B", src: "Written by the app (no official key)", pdf: "https://www.cbse.gov.in/cbsenew/question-paper/2024/X/Artificial_Intelligence.zip" },
+      { id: "B2022-12", year: "2022", kind: "Board exam", paper: "CBSE Board Exam 2022 (Term 2)", n: "12", unit: "Evaluating Models", type: "Short answer", marks: 1, q: "What is F1 score?", o: [], a: "F1 score is the balance between Precision and Recall: F1 = 2 × Precision × Recall / (Precision + Recall).", src: "Written by the app (no official key)", pdf: "https://www.cbse.gov.in/cbsenew/question-paper/2022/X/Artificial_Intelligence.zip" },
+    ] };
     if (p.action === "subscribe") return { ok: true };
     if (p.action === "remindNow") { if (!tMe(p).all) throw new Error("Only the HOD can send reminders"); return { sent: 0, skipped: "demo mode" }; }
     throw new Error("Unknown action");
@@ -260,6 +265,7 @@ const Api = (() => {
     tlogin: (user, password) => post({ action: "tlogin", user, password }),
     studentHistory: (auth, admission) => post({ action: "studentHistory", auth, admission }),
     lookup: (admission) => post({ action: "lookup", admission }),
+    pyq: () => post({ action: "pyq" }),
     start: (admission, day, kind, device, section) => post({ action: "start", admission, day, kind: kind || "main", device: device || "", section: section || "" }),
     live: (section) => post({ action: "live", section: section || "" }),
     setGuestName: (admission, name, device) => post({ action: "setGuestName", admission, name, device: device || "" }),
