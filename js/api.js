@@ -1,0 +1,264 @@
+// Talks to the Google Apps Script backend. If CONFIG.API_URL is empty,
+// a local "demo" backend (browser storage) is used instead so the site
+// can be tried without any setup.
+
+function shortName(full) {
+  if (!full) return "";
+  const w = String(full).trim().split(/\s+/);
+  return w.length === 1 ? w[0] : w[0] + " " + w[w.length - 1].charAt(0).toUpperCase() + ".";
+}
+
+// ---- Shared ranking logic (mirrors apps-script/Code.gs) ----
+const Ranking = (() => {
+  function byRank(a, b) {
+    return b.score - a.score || a.timeSec - b.timeSec || String(a.admission).localeCompare(String(b.admission));
+  }
+  function board(list, sections, top, me) {
+    list = list.slice().sort(byRank);
+    const res = { overall: list.slice(0, top), bySection: {}, me: null };
+    const secRank = {};
+    sections.forEach((s) => (res.bySection[s] = []));
+    list.forEach((r, i) => {
+      const s = r.section;
+      secRank[s] = (secRank[s] || 0) + 1;
+      if (res.bySection[s] && res.bySection[s].length < top) res.bySection[s].push(r);
+      if (me && r.admission === me) res.me = Object.assign({}, r, { rank: i + 1, of: list.length, sectionRank: secRank[s] });
+    });
+    return res;
+  }
+  // rows: {admission, section, day, score, total, timeSec, updated(ms)}; names: {ADM: full name}
+  function summary(rows, admission, day, sections, top, names) {
+    admission = String(admission || "").trim().toUpperCase();
+    const nm = (a) => (/\(Guest\)$/.test(names[a] || "") ? names[a] : shortName(names[a]));
+    const history = rows.filter((r) => r.admission === admission)
+      .map((r) => ({ day: r.day, score: r.score, total: r.total, timeSec: r.timeSec, updated: r.updated }));
+    const daily = board(
+      rows.filter((r) => r.day === day).map((r) => ({
+        admission: r.admission, name: nm(r.admission), section: r.section, score: r.score, total: r.total, timeSec: r.timeSec,
+      })), sections, top, admission);
+    const agg = {};
+    rows.forEach((r) => {
+      let a = agg[r.admission];
+      if (!a) a = agg[r.admission] = { admission: r.admission, section: r.section, score: 0, total: 0, timeSec: 0, days: 0, _u: 0 };
+      a.score += r.score; a.total += r.total; a.timeSec += r.timeSec; a.days += 1;
+      if (r.updated >= a._u) { a._u = r.updated; a.section = r.section; }
+    });
+    const cumulative = board(Object.values(agg).map((a) => ({
+      admission: a.admission, name: nm(a.admission), section: a.section, score: a.score, total: a.total, timeSec: a.timeSec, days: a.days,
+    })), sections, top, admission);
+    const mySec = (cumulative.me && cumulative.me.section) || "";
+    return { name: names[admission] || "", history, daily: pub(daily, (daily.me && daily.me.section) || mySec), cumulative: pub(cumulative, mySec) };
+  }
+  // What a student may see: names (or "Guest") and scores only, never admission numbers; overall + own section only.
+  function pub(b, sec) {
+    const meAdm = b.me ? b.me.admission : "";
+    const f = (r) => ({ name: r.name || "Guest", section: r.section, score: r.score, total: r.total, timeSec: r.timeSec, days: r.days, me: r.admission === meAdm });
+    const bySection = {};
+    if (sec && b.bySection[sec]) bySection[sec] = b.bySection[sec].map(f);
+    const me = b.me ? Object.assign({}, b.me) : null;
+    if (me) delete me.admission;
+    return { overall: b.overall.map(f), bySection, me };
+  }
+  return { summary };
+})();
+
+// ---- Demo backend (browser only) ----
+const DemoBackend = (() => {
+  const KEY = "ailms_demo_rows", QKEY = "ailms_demo_q", AKEY = "ailms_demo_adv", GKEY = "ailms_demo_guests";
+  const loadG = () => { try { return JSON.parse(localStorage.getItem(GKEY)) || {}; } catch (e) { return {}; } };
+  // A few made-up names so demo mode shows the welcome/name features.
+  const NAMES = { "12345": "Demo Student", "555": "Aarav Sharma", "777": "Diya Verma", "888": "Kabir Singh", "999": "Ishita Rao" };
+  // Demo passwords: student 777 has password "pass"; teachers use IDs like the Teachers sheet seed, password "demo".
+  const SPW = { "777": "pass" };
+  const TEACHERS = { T001: ["Teacher One", "A1,A2,A3"], T002: ["Teacher Two", "A4,A5,A6"], T003: ["Teacher Three", "A7,A8"],
+    T004: ["Teacher Four", "ALPHA-1,ALPHA-2,ALPHA-3"], T005: ["Teacher Five", "F1,F2,F3"], H001: ["HOD", "ALL"] };
+  const LKEY = "ailms_demo_log", TKEY = "ailms_demo_tokens";
+  const loadT = () => { try { return JSON.parse(localStorage.getItem(TKEY)) || {}; } catch (e) { return {}; } };
+  function tMe(p) {
+    const id = String(p.auth || "").replace(/^demo\./, "");
+    if (id === "ADMIN" || String(p.pin) === "1234") return { id: "ADMIN", name: "Admin", role: "HOD", all: true, sections: CONFIG.SECTIONS };
+    const t = TEACHERS[id];
+    if (!t) throw new Error("LOGIN_REQUIRED");
+    const all = t[1] === "ALL";
+    return { id, name: t[0], role: all ? "HOD" : "Teacher", all, sections: all ? CONFIG.SECTIONS : t[1].split(",") };
+  }
+  function sCheck(p) { const a = String(p.admission).trim().toUpperCase(); if (SPW[a] && p.skey !== "demo." + a) throw new Error("PASSWORD_REQUIRED"); }
+  const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) || (k === QKEY ? {} : []); } catch (e) { return k === QKEY ? {} : []; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  async function handle(p) {
+    await new Promise((r) => setTimeout(r, 300));
+    const rows = load(KEY);
+    if (p.action === "lookup") {
+      const a = String(p.admission).trim().toUpperCase();
+      const g = loadG()[a];
+      return { admission: a, found: !!NAMES[a], guest: !NAMES[a], name: NAMES[a] || (g ? g.name : ""), short: shortName(NAMES[a] || (g ? g.name : "")), needPassword: !!SPW[a] };
+    }
+    if (p.action === "slogin") {
+      const a = String(p.admission).trim().toUpperCase();
+      if (!SPW[a] || p.password !== SPW[a]) throw new Error("Wrong password");
+      return { ok: true, skey: "demo." + a };
+    }
+    if (p.action === "tlogin") {
+      const id = String(p.emp || "").trim().toUpperCase();
+      if (id === "ADMIN" ? p.password !== "1234" : !TEACHERS[id] || p.password !== "demo") throw new Error("Wrong Emp ID or password");
+      return Object.assign(tMe({ auth: "demo." + id }), { auth: "demo." + id });
+    }
+    if (p.action === "studentHistory") {
+      const me = tMe(p), a = String(p.admission).trim().toUpperCase();
+      let log = load(LKEY).filter((r) => r.admission === a).map((r) => Object.assign({ kind: "main" }, r));
+      if (!log.length) log = load(KEY).filter((r) => r.admission === a).map((r) => Object.assign({ kind: "main", time: r.updated }, r));
+      if (!me.all && !log.some((r) => me.sections.includes(r.section))) throw new Error("This student is not in your sections");
+      return { log, rej: a === "555" ? [{ time: Date.now() - 864e5, section: "A1", day: 1, kind: "main", action: "submit", reason: "Too fast: 10 questions in 12 s (demo example)", score: 10, total: 10, timeSec: 12, serverSec: 12, device: "Android" }] : [] };
+    }
+    if (p.action === "setGuestName") {
+      const a = String(p.admission).trim().toUpperCase(), G = loadG();
+      const name = String(p.name || "").replace(/[^A-Za-z .'\-]/g, "").replace(/\s+/g, " ").trim().replace(/\b\w/g, (c) => c.toUpperCase());
+      if (name.length < 2 || name.length > 40) throw new Error("Please enter your real name (letters only).");
+      if (!NAMES[a]) { G[a] = { name, approved: G[a] && G[a].name === name ? G[a].approved : false }; save(GKEY, G); }
+      return { ok: true, name };
+    }
+    if (p.action === "approveGuest") {
+      tMe(p);
+      const G = loadG(), a = String(p.admission).toUpperCase();
+      if (!G[a]) throw new Error("No guest name for " + a);
+      if (p.remove) delete G[a]; else G[a].approved = !!p.approve;
+      save(GKEY, G);
+      return { ok: true };
+    }
+    if (p.action === "live") {
+      const day = Math.round((new Date(new Date().toDateString()) - new Date(CONFIG.START_DATE + "T00:00:00")) / 864e5) + 1;
+      const done = {}, bySection = {};
+      rows.filter((r) => r.day === day).forEach((r) => { if (!done[r.admission]) { done[r.admission] = 1; (bySection[r.section] = bySection[r.section] || { now: 0, done: 0 }).done++; } });
+      const nowN = 2 + (Math.floor(Date.now() / 60000) % 5);
+      const s = p.section || "";
+      return s ? { day, now: nowN, done: Object.keys(done).length, section: s, secNow: 1, secDone: (bySection[s] || {}).done || 0 }
+        : { day, now: nowN, done: Object.keys(done).length, bySection };
+    }
+    if (p.action === "start") {
+      sCheck(p);
+      const T = loadT(), adm = String(p.admission).trim().toUpperCase(), kind = p.kind || "main";
+      Object.values(T).forEach((x) => { if (x.adm === adm && x.day === p.day && x.kind === kind && x.status === "Open") x.status = "Cancelled"; });
+      const token = "t" + Math.random().toString(16).slice(2).padEnd(31, "0").slice(0, 31);
+      // Demo questions: the real ones are only in the Google Sheet (Bank tab), never in the website files.
+      const d = buildSchedule()[p.day - 1];
+      if (!d) throw new Error("No questions for day " + p.day + ".");
+      const ans = (id) => id.split("").reduce((s, c) => s + c.charCodeAt(0), 0) % 4;
+      const mk = (q, rev) => ({ id: q.id, rev: rev ? 1 : 0, q: "Demo question " + q.id + " (" + d.topic + ")", o: ["Option A", "Option B", "Option C", "Option D"], a: ans(q.id),
+        e: "Demo explanation. The real question and explanation come from the Bank tab of the Google Sheet." });
+      const sh = (a) => a.slice().sort(() => Math.random() - 0.5);
+      let qs;
+      if (kind === "adv") qs = sh(d.adv).slice(0, 10).map((q) => mk(q));
+      else if (d.kind === "rev") { let pool = []; d.from.forEach((t) => (pool = pool.concat(sh(t.questions).slice(0, Math.ceil(30 / d.from.length))))); qs = sh(pool).slice(0, 30).map((q) => mk(q, 1)); }
+      else qs = sh(d.questions).slice(0, 10).map((q) => mk(q)).concat(d.prev ? sh(d.prev.questions).slice(0, 10).map((q) => mk(q, 1)) : []);
+      T[token] = { adm, day: p.day, kind, t: Date.now(), status: "Open", ids: qs.map((q) => q.id) };
+      save(TKEY, T);
+      return { token, validSec: 1200, questions: qs };
+    }
+    if (p.action === "submit") {
+      sCheck(p);
+      // Same one-time token rules as the real server (Code.gs submit_).
+      const T = loadT(), tk = T[p.token], kind = p.kind || "main";
+      if (!tk) throw new Error("Quiz session not found. Please attempt the day again.");
+      if (tk.adm !== String(p.admission).trim().toUpperCase() || tk.day !== p.day || tk.kind !== kind) throw new Error("Quiz session mismatch. Please attempt the day again.");
+      // Server marking, as in Code.gs: score from the chosen options.
+      const ans = (id) => id.split("").reduce((s, c) => s + c.charCodeAt(0), 0) % 4;
+      const picks = {};
+      (p.answers || []).forEach((a) => { if (tk.ids.includes(a.id) && Number.isInteger(a.pick)) picks[a.id] = a.pick; });
+      if (Object.keys(picks).length !== tk.ids.length) throw new Error("Please update the app: close it completely and open it again.");
+      p.total = tk.ids.length;
+      p.score = tk.ids.filter((id) => picks[id] === ans(id)).length;
+      if (tk.status === "Used") { if (tk.score === p.score + "/" + p.total) return { ok: true, already: true }; throw new Error("This quiz session was already submitted. Please attempt the day again."); }
+      if (tk.status !== "Open") throw new Error("Quiz session closed because a newer attempt was started. Please attempt the day again.");
+      const el = (Date.now() - tk.t) / 1000;
+      if (el > 1200) { tk.status = "Expired"; save(TKEY, T); throw new Error("Quiz session expired (more than 20 minutes). Please attempt the day again."); }
+      if (el < p.total * 3) throw new Error("Submitted too fast. Please attempt the quiz properly.");
+      tk.status = "Used"; tk.score = p.score + "/" + p.total; save(TKEY, T);
+      const adm = String(p.admission).trim().toUpperCase();
+      const lg = load(LKEY); lg.push({ time: Date.now(), admission: adm, section: p.section, day: p.day, score: p.score, total: p.total, timeSec: p.timeSec, device: p.device || "", kind: p.kind || "main" }); save(LKEY, lg);
+      if (p.kind === "adv") {
+        const ar = load(AKEY), j = ar.findIndex((r) => r.admission === adm && r.day === p.day);
+        const arow = { admission: adm, section: p.section, day: p.day, score: p.score, total: p.total, timeSec: p.timeSec, attempts: j >= 0 ? (ar[j].attempts || 1) + 1 : 1, updated: Date.now(), device: p.device || "" };
+        if (j >= 0) ar[j] = arow; else ar.push(arow);
+        save(AKEY, ar);
+        return { ok: true };
+      }
+      const i = rows.findIndex((r) => r.admission === adm && r.day === p.day);
+      const row = { admission: adm, section: p.section, day: p.day, score: p.score, total: p.total, timeSec: p.timeSec, attempts: 1, updated: Date.now(), device: p.device || "" };
+      if (i >= 0) { row.attempts = (rows[i].attempts || 1) + 1; rows[i] = row; } else rows.push(row);
+      save(KEY, rows);
+      const qs = load(QKEY);
+      (p.answers || []).forEach((a) => {
+        const q = qs[a.id] || (qs[a.id] = { id: a.id, day: Number(a.id.slice(1, a.id.indexOf("q"))), asked: 0, correct: 0, timeout: 0 });
+        q.asked++; if (a.ok) q.correct++; if (a.timeout) q.timeout++;
+      });
+      save(QKEY, qs);
+      return { ok: true };
+    }
+    if (p.action === "summary") {
+      sCheck(p);
+      const adm = String(p.admission).trim().toUpperCase(), G = loadG();
+      const pub = Object.assign({}, NAMES);
+      Object.keys(G).forEach((a) => { if (G[a].approved) pub[a] = shortName(G[a].name) + " (Guest)"; });
+      const res = Ranking.summary(rows, p.admission, p.day, CONFIG.SECTIONS, p.top || 10, pub);
+      const dayAvg = {}, sum = (l) => { const s = l.reduce((a, r) => a + r.score, 0), t = l.reduce((a, r) => a + r.total, 0); return t ? Math.round((s / t) * 1000) / 10 : 0; };
+      [...new Set(rows.map((r) => r.day))].forEach((d) => {
+        const l = rows.filter((r) => r.day === d), sec = {};
+        [...new Set(l.map((r) => r.section))].forEach((s) => { const ls = l.filter((r) => r.section === s); sec[s] = { pct: sum(ls), n: ls.length }; });
+        dayAvg[d] = { pct: sum(l), n: l.length, sec };
+      });
+      return Object.assign(res, { dayAvg, name: NAMES[adm] || (G[adm] ? G[adm].name : ""), guest: !NAMES[adm], guestApproved: !!(G[adm] && G[adm].approved),
+        advHistory: load(AKEY).filter((r) => r.admission === adm) });
+    }
+    if (p.action === "teacher") {
+      const me = tMe(p), ok = (r) => me.all || me.sections.includes(r.section);
+      const known = {}; rows.forEach((r) => (known[r.admission] = r.section));
+      return {
+        me,
+        waLinks: { A1: "https://chat.whatsapp.com/DemoGroupLinkA1" }, // demo only: real links come from the Sections sheet
+        rows: rows.filter(ok).map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "" })),
+        advRows: load(AKEY).filter(ok).map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "" })),
+        rejRows: [],
+        roster: Object.keys(NAMES).filter((a) => me.all || me.sections.includes(known[a])).map((a) => ({ admission: a, name: NAMES[a] })),
+        questions: Object.values(load(QKEY)),
+        guests: Object.entries(loadG()).map(([a, g]) => ({ admission: a, name: g.name, approved: g.approved })),
+      };
+    }
+    if (p.action === "subscribe") return { ok: true };
+    if (p.action === "remindNow") { if (!tMe(p).all) throw new Error("Only the HOD can send reminders"); return { sent: 0, skipped: "demo mode" }; }
+    throw new Error("Unknown action");
+  }
+  return { handle };
+})();
+
+const Api = (() => {
+  const demo = !CONFIG.API_URL;
+  let skey = "";
+  async function post(payload) {
+    if (skey && payload.admission && !payload.skey) payload.skey = skey;
+    if (demo) return DemoBackend.handle(payload);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw new Error("You are offline");
+    // No custom headers => "simple" request, avoids CORS preflight with Apps Script.
+    const res = await fetch(CONFIG.API_URL, { method: "POST", body: JSON.stringify(payload) });
+    if (!res.ok) throw new Error("Server error " + res.status);
+    const data = await res.json();
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  }
+  return {
+    demo,
+    setSkey: (k) => (skey = k || ""),
+    slogin: (admission, password) => post({ action: "slogin", admission, password }),
+    tlogin: (emp, password) => post({ action: "tlogin", emp, password }),
+    studentHistory: (auth, admission) => post({ action: "studentHistory", auth, admission }),
+    lookup: (admission) => post({ action: "lookup", admission }),
+    start: (admission, day, kind, device, section) => post({ action: "start", admission, day, kind: kind || "main", device: device || "", section: section || "" }),
+    live: (section) => post({ action: "live", section: section || "" }),
+    setGuestName: (admission, name, device) => post({ action: "setGuestName", admission, name, device: device || "" }),
+    approveGuest: (auth, admission, approve, remove) => post({ action: "approveGuest", auth, admission, approve: !!approve, remove: !!remove }),
+    submit: (r) => post(Object.assign({ action: "submit" }, r)),
+    summary: (admission, day, section) => post({ action: "summary", admission, day, section: section || "", top: CONFIG.LEADERBOARD_SIZE }),
+    teacher: (auth) => post({ action: "teacher", auth }),
+    subscribe: (r) => post(Object.assign({ action: "subscribe" }, r)),
+    remindNow: (auth, slot) => post({ action: "remindNow", auth, slot }),
+  };
+})();

@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AI Daily Practice</title>
+  <meta name="description" content="Daily MCQ practice for CBSE Class X Artificial Intelligence (417).">
+  <meta name="theme-color" content="#5b4ff5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="AI Practice">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Apply saved theme before first paint (no flash).
+    try { var t = localStorage.getItem("ailms_theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="appbar" id="appbar">
+    <div class="brand">
+      <img class="logo" src="icons/logo-128.png" alt="RPS GOS Dharuhera">
+      <div class="brand-text">
+        <div class="brand-title">AI Practice</div>
+        <div class="brand-sub" id="brandSub">Class X · CBSE 417</div>
+      </div>
+    </div>
+    <button id="avatarBtn" class="avatar hidden" type="button" aria-label="Profile and settings"></button>
+  </header>
+
+  <div id="demoPill" class="demo-pill hidden" role="note">Demo mode · scores stay on this device</div>
+  <div id="offlinePill" class="demo-pill offline hidden" role="status">You're offline · scores will sync later</div>
+
+  <main id="main">
+    <!-- LOGIN -->
+    <section id="v-login" class="view hidden">
+      <div class="login-hero">
+        <div class="login-logo" aria-hidden="true">🤖</div>
+        <h1>AI Daily Practice</h1>
+        <p class="muted">Class X · CBSE Artificial Intelligence (417)</p>
+      </div>
+
+      <form id="stepAdm" class="card login-card" autocomplete="off">
+        <label for="admission" class="field-label">Admission number</label>
+        <input id="admission" class="big-input" inputmode="text" autocapitalize="characters" maxlength="20" required placeholder="e.g. 3229" enterkeyhint="go">
+        <p id="admErr" class="form-err"></p>
+        <button class="btn primary block lg" type="submit" id="admBtn">Continue</button>
+      </form>
+
+      <div id="stepWelcome" class="card login-card hidden">
+        <div class="welcome-avatar" id="welcomeAvatar"></div>
+        <h2 class="welcome-title" id="welcomeTitle"></h2>
+        <p class="muted center small" id="welcomeSub"></p>
+        <div id="guestNameWrap" class="hidden">
+          <label class="field-label" for="guestName">Your full name</label>
+          <input id="guestName" class="big-input" type="text" maxlength="40" autocomplete="name" placeholder="e.g. Rahul Sharma">
+          <p class="small muted" style="margin:6px 0 0">Only you will see your name until your teacher approves it.</p>
+          <p class="form-err" id="guestErr"></p>
+        </div>
+        <div id="pwWrap" class="hidden">
+          <label class="field-label" for="spw">🔑 Password</label>
+          <input id="spw" class="big-input" type="password" autocomplete="current-password" placeholder="Password from your teacher">
+          <p class="form-err" id="spwErr"></p>
+        </div>
+        <div class="field-label">Select your section <span class="muted">(Class 10)</span></div>
+        <div class="sec-grid" id="secGrid" role="radiogroup" aria-label="Section"></div>
+        <button class="btn primary block lg" type="button" id="startBtn" disabled>Start practising →</button>
+        <button class="btn link block" type="button" id="notYouBtn">Not you? Change admission number</button>
+      </div>
+    </section>
+
+    <!-- HOME -->
+    <section id="v-home" class="view hidden">
+      <div class="greet">
+        <h1 id="greetTitle">Hi there 👋</h1>
+        <p class="muted" id="greetSub"></p>
+      </div>
+
+      <div class="stats-strip" id="statsStrip"></div>
+
+      <div id="installCard" class="card install-card hidden">
+        <div>
+          <strong>📲 Install the app</strong>
+          <div class="small muted">Open it from your home screen like any app.</div>
+        </div>
+        <div class="install-actions">
+          <button class="btn sm ghost" type="button" id="installLater">Later</button>
+          <button class="btn sm primary" type="button" id="installNow">Install</button>
+        </div>
+      </div>
+
+      <div id="todayCard" class="hero"></div>
+      <div id="liveStrip" class="live-strip hidden" aria-live="polite"></div>
+      <div id="levelCard" class="level-card"></div>
+      <div id="remindCard" class="remind-card hidden"></div>
+
+      <div id="missedWrap" class="hidden">
+        <div class="section-title">Catch up <span class="count-badge" id="missedCount"></span></div>
+        <div class="chip-row" id="missedRow"></div>
+      </div>
+
+      <div class="section-title">All days</div>
+      <div id="unitList" class="unit-list"></div>
+    </section>
+
+    <!-- LEADERBOARD -->
+    <section id="v-board" class="view hidden">
+      <h1 class="view-title">🏆 Leaderboard</h1>
+      <div class="segmented" role="tablist">
+        <button class="seg active" data-lb="daily" type="button" role="tab">Day toppers</button>
+        <button class="seg" data-lb="cumulative" type="button" role="tab">Overall</button>
+      </div>
+      <div class="select-wrap" id="lbDayWrap">
+        <select id="lbDay" aria-label="Choose day"></select>
+      </div>
+      <div class="chip-row sec-chips" id="lbSecRow" role="tablist" aria-label="Section"></div>
+      <div id="lbBody"></div>
+      <div class="my-rank hidden" id="myRank"></div>
+    </section>
+
+    <!-- PROGRESS -->
+    <section id="v-progress" class="view hidden">
+      <h1 class="view-title">📈 My Progress</h1>
+      <div id="progressBody"></div>
+    </section>
+
+    <!-- QUIZ -->
+    <section id="v-quiz" class="view hidden">
+      <div class="quiz-head">
+        <button class="icon-btn" id="quitBtn" type="button" aria-label="Quit quiz">✕</button>
+        <div class="quiz-title">
+          <div class="small muted" id="quizDayLabel"></div>
+          <div class="qcount" id="qCount"></div>
+        </div>
+        <div class="timer-ring" id="timer" aria-label="Time left">
+          <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="tr-bg" cx="22" cy="22" r="19"/><circle class="tr-fg" id="timerArc" cx="22" cy="22" r="19"/></svg>
+          <span id="timerText">60</span>
+        </div>
+      </div>
+      <div class="dots" id="dots" aria-hidden="true"></div>
+
+      <div class="qcard">
+        <span id="qTag" class="tag"></span>
+        <div id="qText" class="qtext"></div>
+        <div id="options" class="options"></div>
+        <div id="feedback" class="feedback hidden" aria-live="polite"></div>
+      </div>
+      <div class="action-bar" id="actionBar">
+        <button id="nextBtn" class="btn primary block lg" type="button" disabled>Choose an answer</button>
+      </div>
+    </section>
+
+    <!-- RESULT -->
+    <section id="v-result" class="view hidden">
+      <div class="result-card">
+        <div class="small muted" id="resDay"></div>
+        <div class="score-ring" id="resRing"><div><span id="resScore"></span><small id="resPct"></small></div></div>
+        <h1 id="resMsg"></h1>
+        <div class="res-split" id="resSplit"></div>
+        <p class="save-status" id="saveStatus"></p>
+        <p class="res-rank hidden" id="resRank"></p>
+        <div class="motive-card hidden" id="motiveCard"></div>
+        <div class="catch-card hidden" id="catchCard"></div>
+        <div class="adv-card hidden" id="advCard"></div>
+        <div class="btn-row">
+          <button id="retrySave" class="btn hidden" type="button">↻ Retry saving</button>
+          <button id="shareBtn" class="btn" type="button">📤 Share</button>
+          <button id="homeBtn" class="btn primary" type="button">Done</button>
+        </div>
+      </div>
+      <div class="review-head">
+        <div class="section-title">Review</div>
+        <div class="segmented sm">
+          <button class="seg active" data-rv="all" type="button">All</button>
+          <button class="seg" data-rv="wrong" type="button">Wrong only</button>
+        </div>
+      </div>
+      <div id="review" class="review"></div>
+    </section>
+  </main>
+
+  <nav class="bottomnav hidden" id="bottomnav" aria-label="Main">
+    <a href="#home" data-nav="home" class="nav-item">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span>Home</span>
+    </a>
+    <a href="#board" data-nav="board" class="nav-item">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v3a5 5 0 0 1-10 0zM5 5H3v1a4 4 0 0 0 4 4M19 5h2v1a4 4 0 0 1-4 4M12 12v4M8 20h8M9 16h6v4H9z"/></svg>
+      <span>Leaderboard</span>
+    </a>
+    <a href="#progress" data-nav="progress" class="nav-item">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      <span>Progress</span>
+    </a>
+  </nav>
+
+  <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div id="sheetBody"></div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <script src="js/config.js"></script>
+  <script src="data/bank.js"></script>
+  <script src="data/outline.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
