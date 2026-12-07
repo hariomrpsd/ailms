@@ -70,17 +70,20 @@ const DemoBackend = (() => {
   const NAMES = { "12345": "Demo Student", "555": "Aarav Sharma", "777": "Diya Verma", "888": "Kabir Singh", "999": "Ishita Rao" };
   // Demo passwords: student 777 has password "pass"; teachers use IDs like the Teachers sheet seed, password "demo".
   const SPW = { "777": "pass" };
-  const TEACHERS = { T001: ["Teacher One", "A1,A2,A3"], T002: ["Teacher Two", "A4,A5,A6"], T003: ["Teacher Three", "A7,A8"],
-    T004: ["Teacher Four", "ALPHA-1,ALPHA-2,ALPHA-3"], T005: ["Teacher Five", "F1,F2,F3"], H001: ["HOD", "ALL"] };
+  // Demo staff: Emp ID: [name, sections, username (mobile), role]. Password "demo" for all.
+  const TEACHERS = { T001: ["Teacher One", "A1,A2,A3", "9000000001", "Teacher"], T002: ["Teacher Two", "A4,A5,A6", "9000000002", "Teacher"],
+    T003: ["Teacher Three", "A7,A8", "9000000003", "Teacher"], T004: ["Teacher Four", "ALPHA-1,ALPHA-2,ALPHA-3", "9000000004", "Teacher"],
+    T005: ["Teacher Five", "F1,F2,F3", "9000000005", "Teacher"], H001: ["HOD", "ALL", "9000000006", "HOD"],
+    W001: ["Wing Head", "ALL", "9000000007", "Wing Head"], A001: ["Admin", "ALL", "9000000008", "Admin"] };
   const LKEY = "ailms_demo_log", TKEY = "ailms_demo_tokens";
   const loadT = () => { try { return JSON.parse(localStorage.getItem(TKEY)) || {}; } catch (e) { return {}; } };
   function tMe(p) {
     const id = String(p.auth || "").replace(/^demo\./, "");
-    if (id === "ADMIN" || String(p.pin) === "1234") return { id: "ADMIN", name: "Admin", role: "HOD", all: true, sections: CONFIG.SECTIONS };
+    if (id === "ADMIN" || String(p.pin) === "1234") return { id: "ADMIN", name: "Admin", role: "Admin", all: true, sections: CONFIG.SECTIONS, subjects: ["AI-417"] };
     const t = TEACHERS[id];
     if (!t) throw new Error("LOGIN_REQUIRED");
     const all = t[1] === "ALL";
-    return { id, name: t[0], role: all ? "HOD" : "Teacher", all, sections: all ? CONFIG.SECTIONS : t[1].split(",") };
+    return { id, name: t[0], role: t[3], all, sections: all ? CONFIG.SECTIONS : t[1].split(","), subjects: ["AI-417"], pairs: all ? [] : t[1].split(",").map((s) => s + ":AI-417") };
   }
   function sCheck(p) { const a = String(p.admission).trim().toUpperCase(); if (SPW[a] && p.skey !== "demo." + a) throw new Error("PASSWORD_REQUIRED"); }
   const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) || (k === QKEY ? {} : []); } catch (e) { return k === QKEY ? {} : []; } };
@@ -99,8 +102,10 @@ const DemoBackend = (() => {
       return { ok: true, skey: "demo." + a };
     }
     if (p.action === "tlogin") {
-      const id = String(p.emp || "").trim().toUpperCase();
-      if (id === "ADMIN" ? p.password !== "1234" : !TEACHERS[id] || p.password !== "demo") throw new Error("Wrong Emp ID or password");
+      let u = String(p.user || p.emp || "").replace(/[\s\-().]/g, "").toUpperCase();
+      if (/^(\+?91|0)\d{10}$/.test(u)) u = u.slice(-10);
+      const id = u === "ADMIN" ? u : Object.keys(TEACHERS).find((k) => TEACHERS[k][2] === u);
+      if (!id || (id === "ADMIN" ? p.password !== "1234" : p.password !== "demo")) throw new Error("Wrong username or password");
       return Object.assign(tMe({ auth: "demo." + id }), { auth: "demo." + id });
     }
     if (p.action === "studentHistory") {
@@ -248,7 +253,7 @@ const Api = (() => {
     demo,
     setSkey: (k) => (skey = k || ""),
     slogin: (admission, password) => post({ action: "slogin", admission, password }),
-    tlogin: (emp, password) => post({ action: "tlogin", emp, password }),
+    tlogin: (user, password) => post({ action: "tlogin", user, password }),
     studentHistory: (auth, admission) => post({ action: "studentHistory", auth, admission }),
     lookup: (admission) => post({ action: "lookup", admission }),
     start: (admission, day, kind, device, section) => post({ action: "start", admission, day, kind: kind || "main", device: device || "", section: section || "" }),
