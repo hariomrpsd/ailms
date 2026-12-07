@@ -215,15 +215,19 @@ const DemoBackend = (() => {
         advHistory: load(AKEY).filter((r) => r.admission === adm) });
     }
     if (p.action === "teacher") {
-      const me = tMe(p), ok = (r) => me.all || me.sections.includes(r.section);
+      const me = Object.assign(tMe(p), { school: "Main" }), admin = me.role === "Admin";
+      const sch = (a) => (/9$/.test(a) ? "Branch" : "Main"); // demo: admission nos. ending in 9 belong to a 2nd school
+      const ok = (r) => (me.all || me.sections.includes(r.section)) && (admin || sch(r.admission) === "Main");
       const known = {}; rows.forEach((r) => (known[r.admission] = r.section));
+      const staff = Object.keys(TEACHERS).filter((k) => TEACHERS[k][3] === "Teacher" && (me.role !== "Teacher" || k === me.id))
+        .map((k) => ({ id: k, name: TEACHERS[k][0], sections: TEACHERS[k][1].split(","), school: "Main" }));
       return {
-        me,
+        me, staff, subject: "AI-417",
         waLinks: { A1: "https://chat.whatsapp.com/DemoGroupLinkA1" }, // demo only: real links come from the Sections sheet
-        rows: rows.filter(ok).map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "" })),
+        rows: rows.filter(ok).map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "", school: sch(r.admission) })),
         advRows: load(AKEY).filter(ok).map((r) => Object.assign({}, r, { name: NAMES[r.admission] || "" })),
         rejRows: [],
-        roster: Object.keys(NAMES).filter((a) => me.all || me.sections.includes(known[a])).map((a) => ({ admission: a, name: NAMES[a] })),
+        roster: Object.keys(NAMES).filter((a) => me.all || me.sections.includes(known[a])).map((a) => ({ admission: a, name: NAMES[a], school: sch(a) })),
         questions: Object.values(load(QKEY)),
         guests: Object.entries(loadG()).map(([a, g]) => ({ admission: a, name: g.name, approved: g.approved })),
       };
