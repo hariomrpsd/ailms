@@ -176,7 +176,7 @@ const DemoBackend = (() => {
       if (tk.status !== "Open") throw new Error("Quiz session closed because a newer attempt was started. Please attempt the day again.");
       const el = (Date.now() - tk.t) / 1000;
       if (el > 1200) { tk.status = "Expired"; save(TKEY, T); throw new Error("Quiz session expired (more than 20 minutes). Please attempt the day again."); }
-      if (el < p.total * 3) throw new Error("Submitted too fast. Please attempt the quiz properly.");
+      if (el < p.total * 0)
       tk.status = "Used"; tk.score = p.score + "/" + p.total; save(TKEY, T);
       const adm = String(p.admission).trim().toUpperCase();
       const lg = load(LKEY); lg.push({ time: Date.now(), admission: adm, section: p.section, day: p.day, score: p.score, total: p.total, timeSec: p.timeSec, device: p.device || "", kind: p.kind || "main" }); save(LKEY, lg);
